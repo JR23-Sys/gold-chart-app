@@ -1,44 +1,52 @@
 /**
- * GOLD_CHART_APP - Main Application Controller (Stage 1 + 2 + 3 Final)
- * =====================================================================
- * Features:
- *  - TradingView Lightweight Charts v5 (100% local offline, zero CDN)
- *  - Auto 2Y Desktop / 3M iPad dataset loading + Manual CSV Import + Sample fallback
- *  - Multi-timeframe M1-D1 with XM Auto GMT+2/+3 broker offset
- *  - Session Highlight (M1-H1) & MT5-Style Period Separators
- *  - Bar Replay Engine (Cut Point, M1 candle-growth mode & Active-TF mode)
- *  - Full Drawing Tools + Long/Short Risk-to-Reward & Lot Calculator
- *  - Auto-save localStorage + Save/Load Layout JSON
+ * GOLD_CHART_APP - Main Application Controller (Tahap 1 + 2 + 3 + 4)
+ * ==================================================================
+ * - 100% Offline (TradingView Lightweight Charts v5 local bundle)
+ * - Auto 2Y Desktop / 3M iPad dataset + CSV Import + Sample fallback
+ * - Multi-Timeframe M1-D1 + XM Auto GMT+2/+3 Broker Offset
+ * - Session Highlight (M1-H1) & MT5-Style Period Separators
+ * - Built-in Indicators: Bollinger Bands (BB) & Moving Average / EMA (3 slots)
+ * - Bar Replay Engine (Cut Point, M1 candle-growth & Active-TF modes)
+ * - Drawing Tools + Fib Checklist (0-4.236) + RR Simulation (Lot/Lev/Equity/Margin)
+ * - Auto-save localStorage + Save/Load Layout JSON
  */
 
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "gold_chart_app_settings_v2";
+  const STORAGE_KEY = "gold_chart_app_settings_v4";
   const DRAWINGS_STORAGE_KEY = "gold_chart_app_drawings_v1";
 
-  const DEFAULT_SETTINGS = {
-    theme: "light",
-    chartType: "candlestick",
-    timeframe: "H1",
-    brokerOffset: "xm_auto",
-    sessionEnabled: true,
-    sessionOpacity: 0.085,
-    sessionVisibility: { asia: true, london: true, ny: true },
-    periodSeparatorEnabled: true,
-    replayBarVisible: true,
-    replaySpeed: 2,
-    replayStepMode: "m1",
-    riskUsd: 50,
-    contractSize: 100,
-    colors: {
-      upColor: "#089981",
-      downColor: "#f23645",
-      wickUpColor: "#089981",
-      wickDownColor: "#f23645",
-      lineColor: "#2962ff",
-    },
-  };
+  function getDefaultSettings() {
+    return {
+      theme: "light",
+      chartType: "candlestick",
+      timeframe: "H1",
+      brokerOffset: "xm_auto",
+      sessionEnabled: true,
+      sessionOpacity: 0.085,
+      sessionVisibility: { asia: true, london: true, ny: true },
+      periodSeparatorEnabled: true,
+      replayBarVisible: true,
+      replaySpeed: 2,
+      replayStepMode: "m1",
+      riskUsd: 50,
+      contractSize: 100,
+      equity: 1000,
+      leverage: 500,
+      fibTemplate: GoldDrawingManager.cloneFibTemplate(
+        GoldDrawingManager.DEFAULT_FIB_TEMPLATE
+      ),
+      indicators: GoldIndicators.normalizeConfig(null),
+      colors: {
+        upColor: "#089981",
+        downColor: "#f23645",
+        wickUpColor: "#089981",
+        wickDownColor: "#f23645",
+        lineColor: "#2962ff",
+      },
+    };
+  }
 
   const COLOR_PRESETS = {
     tradingview: {
@@ -74,7 +82,7 @@
     short_rr: "Short RR (Sell)",
   };
 
-  let settings = loadSettings();
+  let settings = null;
   let rawDataset = null;
   let resampledCache = new Map();
   let activeResampled = null;
@@ -92,6 +100,7 @@
   let mainSeries = null;
   let sessionPrimitive = null;
   let periodSeparatorPrimitive = null;
+  let indicatorManager = null;
   let drawingManager = null;
   let resizeObserver = null;
   let modalState = null;
@@ -102,27 +111,38 @@
     return JSON.parse(JSON.stringify(obj));
   }
 
+  function mergeSettings(parsed) {
+    const def = getDefaultSettings();
+    if (!parsed || typeof parsed !== "object") return def;
+    return {
+      ...def,
+      ...parsed,
+      sessionVisibility: {
+        ...def.sessionVisibility,
+        ...(parsed.sessionVisibility || {}),
+      },
+      colors: {
+        ...def.colors,
+        ...(parsed.colors || {}),
+      },
+      fibTemplate:
+        Array.isArray(parsed.fibTemplate) && parsed.fibTemplate.length > 0
+          ? GoldDrawingManager.cloneFibTemplate(parsed.fibTemplate)
+          : def.fibTemplate,
+      indicators: GoldIndicators.normalizeConfig(parsed.indicators),
+    };
+  }
+
   function loadSettings() {
     try {
       const saved =
         localStorage.getItem(STORAGE_KEY) ||
+        localStorage.getItem("gold_chart_app_settings_v2") ||
         localStorage.getItem("gold_chart_app_settings_v1");
-      if (!saved) return deepClone(DEFAULT_SETTINGS);
-      const parsed = JSON.parse(saved);
-      return {
-        ...deepClone(DEFAULT_SETTINGS),
-        ...parsed,
-        sessionVisibility: {
-          ...DEFAULT_SETTINGS.sessionVisibility,
-          ...(parsed.sessionVisibility || {}),
-        },
-        colors: {
-          ...DEFAULT_SETTINGS.colors,
-          ...(parsed.colors || {}),
-        },
-      };
+      if (!saved) return getDefaultSettings();
+      return mergeSettings(JSON.parse(saved));
     } catch (_) {
-      return deepClone(DEFAULT_SETTINGS);
+      return getDefaultSettings();
     }
   }
 
@@ -159,6 +179,8 @@
     dom.btnLine = document.getElementById("btn-type-line");
     dom.btnSession = document.getElementById("btn-session-toggle");
     dom.btnPeriod = document.getElementById("btn-period-toggle");
+    dom.btnIndicators = document.getElementById("btn-indicators");
+    dom.indCountBadge = document.getElementById("ind-count-badge");
     dom.btnReplayToggle = document.getElementById("btn-replay-toggle");
     dom.offsetSelect = document.getElementById("broker-offset-select");
     dom.settingsOffsetSelect = document.getElementById("settings-offset-select");
@@ -177,6 +199,23 @@
     dom.settingsBackdrop = document.getElementById("settings-backdrop");
     dom.btnResetSettings = document.getElementById("btn-reset-settings");
 
+    // Indicators Panel
+    dom.indicatorsBackdrop = document.getElementById("indicators-backdrop");
+    dom.indicatorsPanel = document.getElementById("indicators-panel");
+    dom.btnCloseIndicators = document.getElementById("btn-close-indicators");
+    dom.btnResetIndicators = document.getElementById("btn-reset-indicators");
+    dom.indBbEnabled = document.getElementById("ind-bb-enabled");
+    dom.indBbFill = document.getElementById("ind-bb-fill");
+    dom.indBbPeriod = document.getElementById("ind-bb-period");
+    dom.indBbStdDev = document.getElementById("ind-bb-stddev");
+    dom.indBbSource = document.getElementById("ind-bb-source");
+    dom.indBbWidth = document.getElementById("ind-bb-width");
+    dom.indBbUpperColor = document.getElementById("ind-bb-upper-color");
+    dom.indBbMidColor = document.getElementById("ind-bb-mid-color");
+    dom.indBbLowerColor = document.getElementById("ind-bb-lower-color");
+    dom.indMaSlots = document.getElementById("ind-ma-slots");
+    dom.indicatorLegend = document.getElementById("indicator-legend");
+
     // Theme & Color inputs
     dom.themeCards = Array.from(document.querySelectorAll(".theme-card"));
     dom.inpUpColor = document.getElementById("color-up");
@@ -191,7 +230,9 @@
     dom.hexLine = document.getElementById("hex-line");
     dom.presetButtons = Array.from(document.querySelectorAll(".preset-btn"));
 
-    // Risk & JSON in Settings
+    // Risk, Equity, Leverage & JSON in Settings
+    dom.settingsEquity = document.getElementById("settings-equity");
+    dom.settingsLeverage = document.getElementById("settings-leverage");
     dom.settingsRiskUsd = document.getElementById("settings-risk-usd");
     dom.settingsContractSize = document.getElementById("settings-contract-size");
     dom.settingsSaveJson = document.getElementById("settings-save-json");
@@ -216,9 +257,21 @@
     dom.selTextEdit = document.getElementById("sel-text-edit");
     dom.selTextSize = document.getElementById("sel-text-size");
     dom.selRrControls = document.getElementById("sel-rr-controls");
+    dom.selRrLotAuto = document.getElementById("sel-rr-lot-auto");
+    dom.selRrLot = document.getElementById("sel-rr-lot");
+    dom.selRrLeverage = document.getElementById("sel-rr-leverage");
+    dom.selRrEquity = document.getElementById("sel-rr-equity");
     dom.selRrRisk = document.getElementById("sel-rr-risk");
-    dom.selRrReadout = document.getElementById("sel-rr-readout");
     dom.selBtnDelete = document.getElementById("sel-btn-delete");
+
+    // Fibonacci Checklist Modal
+    dom.fibModalBackdrop = document.getElementById("fib-modal-backdrop");
+    dom.btnCloseFibModal = document.getElementById("btn-close-fib-modal");
+    dom.fibChecklistBody = document.getElementById("fib-checklist-body");
+    dom.btnFibAddLevel = document.getElementById("btn-fib-add-level");
+    dom.btnFibResetLevels = document.getElementById("btn-fib-reset-levels");
+    dom.chkFibSaveDefault = document.getElementById("chk-fib-save-default");
+    dom.btnFibDone = document.getElementById("btn-fib-done");
 
     // Bar Replay controls
     dom.cutBanner = document.getElementById("cut-banner");
@@ -264,7 +317,7 @@
   }
 
   /* ========================================================================
-     Toast, Loading & Custom iPad-Friendly Modal Helpers
+     Toast, Loading & Custom Modals
      ======================================================================== */
   function showToast(message, type) {
     const el = document.createElement("div");
@@ -307,7 +360,234 @@
   }
 
   /* ========================================================================
-     Chart Initialization & Theme Management (Lightweight Charts v5)
+     Fibonacci Checklist Modal (0 sampai 4.236)
+     ======================================================================== */
+  function openFibChecklistModal() {
+    const sel = drawingManager && drawingManager.getSelected();
+    if (!sel || sel.type !== "fib") return;
+    sel.fibLevels = GoldDrawingManager.normalizeFibLevels(sel, settings.fibTemplate);
+    renderFibChecklistRows(sel);
+    dom.fibModalBackdrop.classList.add("open");
+  }
+
+  function closeFibChecklistModal() {
+    dom.fibModalBackdrop.classList.remove("open");
+  }
+
+  function persistFibChanges(sel) {
+    if (dom.chkFibSaveDefault.checked) {
+      settings.fibTemplate = GoldDrawingManager.cloneFibTemplate(sel.fibLevels);
+      saveSettings();
+      if (drawingManager) {
+        drawingManager.setConfig({ fibTemplate: settings.fibTemplate });
+      }
+    }
+    if (drawingManager) {
+      drawingManager.updateSelected({ fibLevels: sel.fibLevels });
+    }
+  }
+
+  function renderFibChecklistRows(sel) {
+    const levels = sel.fibLevels;
+    dom.fibChecklistBody.innerHTML = "";
+
+    levels.forEach((lv, idx) => {
+      const tr = document.createElement("tr");
+      const pctText = (lv.value * 100).toFixed(1).replace(/\.0$/, "") + "%";
+
+      tr.innerHTML =
+        `<td style="text-align:center;"><input type="checkbox" class="fib-chk-line" ${lv.enabled ? "checked" : ""} title="Tampilkan garis level" /></td>` +
+        `<td><div class="fib-ratio-wrap"><input type="number" step="0.001" class="fib-ratio-input" value="${lv.value}" /><span class="fib-pct-tag">${pctText}</span></div></td>` +
+        `<td style="text-align:center;"><input type="checkbox" class="fib-chk-label" ${lv.showLabel ? "checked" : ""} title="Tampilkan label angka pada level ini" /></td>` +
+        `<td><input type="color" class="fib-inp-color" value="${lv.color || "#2962ff"}" /></td>` +
+        `<td style="text-align:center;"><button type="button" class="fib-del-row" title="Hapus level ini">&times;</button></td>`;
+
+      const chkLine = tr.querySelector(".fib-chk-line");
+      const inpRatio = tr.querySelector(".fib-ratio-input");
+      const pctSpan = tr.querySelector(".fib-pct-tag");
+      const chkLabel = tr.querySelector(".fib-chk-label");
+      const inpColor = tr.querySelector(".fib-inp-color");
+      const btnDel = tr.querySelector(".fib-del-row");
+
+      chkLine.addEventListener("change", () => {
+        lv.enabled = chkLine.checked;
+        persistFibChanges(sel);
+      });
+
+      inpRatio.addEventListener("input", () => {
+        const num = parseFloat(inpRatio.value);
+        if (Number.isFinite(num)) {
+          lv.value = num;
+          pctSpan.textContent = (num * 100).toFixed(1).replace(/\.0$/, "") + "%";
+          persistFibChanges(sel);
+        }
+      });
+
+      chkLabel.addEventListener("change", () => {
+        lv.showLabel = chkLabel.checked;
+        persistFibChanges(sel);
+      });
+
+      inpColor.addEventListener("input", () => {
+        lv.color = inpColor.value;
+        persistFibChanges(sel);
+      });
+
+      btnDel.addEventListener("click", () => {
+        if (levels.length <= 1) {
+          showToast("Minimal harus menyisakan 1 level Fibonacci.", "warn");
+          return;
+        }
+        levels.splice(idx, 1);
+        persistFibChanges(sel);
+        renderFibChecklistRows(sel);
+      });
+
+      dom.fibChecklistBody.appendChild(tr);
+    });
+  }
+
+  /* ========================================================================
+     Indicators Popover Panel (BB & 3 MA/EMA Slots)
+     ======================================================================== */
+  function toggleIndicatorsPanel(forceOpen) {
+    dom.layoutDropdown.classList.remove("open");
+    toggleSettingsPanel(false);
+    const shouldOpen =
+      typeof forceOpen === "boolean"
+        ? forceOpen
+        : !dom.indicatorsPanel.classList.contains("open");
+    dom.indicatorsPanel.classList.toggle("open", shouldOpen);
+    dom.indicatorsBackdrop.classList.toggle("open", shouldOpen);
+    dom.btnIndicators.classList.toggle(
+      "active",
+      shouldOpen || (indicatorManager && indicatorManager.getActiveCount() > 0)
+    );
+  }
+
+  function renderIndicatorSlotsUi() {
+    const bb = settings.indicators.bb;
+    dom.indBbEnabled.checked = Boolean(bb.enabled);
+    dom.indBbFill.checked = bb.fillEnabled !== false;
+    dom.indBbPeriod.value = String(bb.period);
+    dom.indBbStdDev.value = String(bb.stdDev);
+    dom.indBbSource.value = bb.source || "close";
+    dom.indBbWidth.value = String(bb.lineWidth || 1.5);
+    dom.indBbUpperColor.value = bb.upperColor || "#2962ff";
+    dom.indBbMidColor.value = bb.middleColor || "#f59e0b";
+    dom.indBbLowerColor.value = bb.lowerColor || "#2962ff";
+
+    dom.indMaSlots.innerHTML = "";
+    settings.indicators.mas.forEach((slot) => {
+      const wrap = document.createElement("div");
+      wrap.style.display = "flex";
+      wrap.style.flexDirection = "column";
+      wrap.style.gap = "5px";
+      wrap.style.paddingTop = "5px";
+      wrap.style.borderTop = "1px solid var(--border-color)";
+
+      wrap.innerHTML =
+        `<label class="ind-title-check" style="font-size:12px;">` +
+        `<input type="checkbox" class="ma-enabled" ${slot.enabled ? "checked" : ""} />` +
+        `<span>${slot.label} (${slot.type} ${slot.period})</span>` +
+        `</label>` +
+        `<div class="ind-ma-row">` +
+        `<select class="ma-type" title="Tipe MA"><option value="EMA">EMA</option><option value="SMA">SMA</option><option value="WMA">WMA</option></select>` +
+        `<input class="ma-period" type="number" min="1" max="1000" value="${slot.period}" title="Period" />` +
+        `<select class="ma-source" title="Sumber harga"><option value="close">Close</option><option value="open">Open</option><option value="high">High</option><option value="low">Low</option></select>` +
+        `<select class="ma-width" title="Ketebalan garis"><option value="1">1px</option><option value="1.5">1.5px</option><option value="2">2px</option><option value="3">3px</option></select>` +
+        `<input class="ma-color" type="color" value="${slot.color}" title="Warna garis" />` +
+        `</div>`;
+
+      const titleSpan = wrap.querySelector("label span");
+      const chkEnabled = wrap.querySelector(".ma-enabled");
+      const selType = wrap.querySelector(".ma-type");
+      const inpPeriod = wrap.querySelector(".ma-period");
+      const selSource = wrap.querySelector(".ma-source");
+      const selWidth = wrap.querySelector(".ma-width");
+      const inpColor = wrap.querySelector(".ma-color");
+
+      selType.value = slot.type || "EMA";
+      selSource.value = slot.source || "close";
+      selWidth.value = String(slot.lineWidth || 1.5);
+
+      const applySlot = () => {
+        slot.enabled = chkEnabled.checked;
+        slot.type = selType.value;
+        const p = parseInt(inpPeriod.value, 10);
+        if (Number.isFinite(p) && p >= 1 && p <= 1000) slot.period = p;
+        slot.source = selSource.value;
+        slot.lineWidth = parseFloat(selWidth.value) || 1.5;
+        slot.color = inpColor.value;
+        titleSpan.textContent = `${slot.label} (${slot.type} ${slot.period})`;
+        applyIndicatorUpdates();
+      };
+
+      chkEnabled.addEventListener("change", applySlot);
+      selType.addEventListener("change", applySlot);
+      inpPeriod.addEventListener("input", applySlot);
+      selSource.addEventListener("change", applySlot);
+      selWidth.addEventListener("change", applySlot);
+      inpColor.addEventListener("input", applySlot);
+
+      dom.indMaSlots.appendChild(wrap);
+    });
+  }
+
+  function applyIndicatorUpdates() {
+    saveSettings();
+    if (indicatorManager) {
+      indicatorManager.setConfig(settings.indicators);
+      if (activeResampled && activeResampled.candles) {
+        indicatorManager.recomputeAll(activeResampled.candles);
+      }
+    }
+    updateIndicatorLegendAndBadge();
+  }
+
+  function updateIndicatorLegendAndBadge() {
+    if (!indicatorManager) return;
+    const count = indicatorManager.getActiveCount();
+    dom.indCountBadge.textContent = String(count);
+    dom.indCountBadge.classList.toggle("hidden", count === 0);
+    dom.btnIndicators.classList.toggle(
+      "active",
+      count > 0 || dom.indicatorsPanel.classList.contains("open")
+    );
+
+    if (count === 0) {
+      dom.indicatorLegend.classList.add("hidden");
+      dom.indicatorLegend.innerHTML = "";
+      return;
+    }
+
+    const vals = indicatorManager.getLastValues();
+    const parts = [];
+    const bb = settings.indicators.bb;
+    if (bb.enabled) {
+      const bVal = vals.bb
+        ? `${vals.bb.upper.toFixed(2)} / ${vals.bb.middle.toFixed(2)} / ${vals.bb.lower.toFixed(2)}`
+        : "--";
+      parts.push(
+        `<span class="ind-leg-item"><i class="ind-leg-dot" style="background:${bb.upperColor}"></i>BB(${bb.period}, ${bb.stdDev}): ${bVal}</span>`
+      );
+    }
+
+    for (const m of settings.indicators.mas) {
+      if (!m.enabled) continue;
+      const v = vals.mas[m.id];
+      const vStr = typeof v === "number" ? v.toFixed(2) : "--";
+      parts.push(
+        `<span class="ind-leg-item"><i class="ind-leg-dot" style="background:${m.color}"></i>${m.type} ${m.period}: ${vStr}</span>`
+      );
+    }
+
+    dom.indicatorLegend.innerHTML = parts.join("");
+    dom.indicatorLegend.classList.remove("hidden");
+  }
+
+  /* ========================================================================
+     Chart Initialization & Theme Management
      ======================================================================== */
   function getChartThemeOptions() {
     const isDark = settings.theme === "dark";
@@ -419,11 +699,16 @@
       theme: settings.theme,
     });
 
+    indicatorManager = new GoldIndicators.IndicatorManager(chart, settings.indicators);
+
     drawingManager = new GoldDrawingManager.DrawingManager({
       container: dom.chartContainer,
       theme: settings.theme,
       riskUsd: settings.riskUsd,
       contractSize: settings.contractSize,
+      leverage: settings.leverage,
+      equity: settings.equity,
+      fibTemplate: settings.fibTemplate,
       getContext: () => ({
         activeResampled,
         timeframe: settings.timeframe,
@@ -452,9 +737,7 @@
       },
     });
 
-    // Restore saved drawings from localStorage
     drawingManager.setDrawings(loadSavedDrawings());
-
     createMainSeries();
 
     chart.subscribeCrosshairMove(handleCrosshairMove);
@@ -481,6 +764,7 @@
     if (mainSeries) {
       try { mainSeries.detachPrimitive(sessionPrimitive); } catch (_) {}
       try { mainSeries.detachPrimitive(periodSeparatorPrimitive); } catch (_) {}
+      try { mainSeries.detachPrimitive(indicatorManager.getBBFillPrimitive()); } catch (_) {}
       try { mainSeries.detachPrimitive(drawingManager); } catch (_) {}
       chart.removeSeries(mainSeries);
       mainSeries = null;
@@ -497,21 +781,18 @@
 
     mainSeries.attachPrimitive(sessionPrimitive);
     mainSeries.attachPrimitive(periodSeparatorPrimitive);
+    mainSeries.attachPrimitive(indicatorManager.getBBFillPrimitive());
     mainSeries.attachPrimitive(drawingManager);
   }
 
   /* ========================================================================
-     Selected-Object Popup Toolbar & Drawing Controls
+     Selected-Object Popup Toolbar
      ======================================================================== */
   function syncToolButtons(activeTool) {
     dom.sidebarTools.forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.tool === activeTool);
     });
-    if (activeTool !== "cursor") {
-      dom.chartContainer.style.cursor = "crosshair";
-    } else {
-      dom.chartContainer.style.cursor = "";
-    }
+    dom.chartContainer.style.cursor = activeTool !== "cursor" ? "crosshair" : "";
   }
 
   function renderSelectionToolbar(obj) {
@@ -538,29 +819,42 @@
     } else if (obj.type === "text") {
       dom.selTextSize.value = String(obj.fontSize || 13);
     } else if (obj.type === "long_rr" || obj.type === "short_rr") {
-      dom.selRrRisk.value = String(settings.riskUsd);
       const stats = GoldDrawingManager.calcRRMetrics(
         obj,
         settings.riskUsd,
-        settings.contractSize
+        settings.contractSize,
+        settings.leverage,
+        settings.equity
       );
-      dom.selRrReadout.textContent = `R:R 1:${stats.rr.toFixed(2)} · SL ${stats.slPts} pts · ${stats.lot.toFixed(2)} lot`;
+      const isAuto = !stats.isManualLot;
+      dom.selRrLotAuto.classList.toggle("active", isAuto);
+      dom.selRrLotAuto.textContent = isAuto ? "Auto" : "Manual";
+      // Don't overwrite active input while user is typing
+      if (document.activeElement !== dom.selRrLot) {
+        dom.selRrLot.value = stats.lot.toFixed(2);
+      }
+      dom.selRrLeverage.value = String(stats.leverage);
+      if (document.activeElement !== dom.selRrEquity) {
+        dom.selRrEquity.value = String(stats.equity);
+      }
+      if (document.activeElement !== dom.selRrRisk) {
+        dom.selRrRisk.value = String(settings.riskUsd);
+      }
     }
   }
 
   /* ========================================================================
-     Save / Load Layout JSON (Drawings + Appearance & Risk Settings)
+     Save / Load Layout JSON
      ======================================================================== */
   function exportLayoutJson() {
     const payload = {
       app: "GOLD_CHART_APP",
-      version: 3,
+      version: 4,
       exportedAt: new Date().toISOString(),
       settings: deepClone(settings),
       drawings: drawingManager ? drawingManager.getDrawings() : [],
     };
-    const jsonStr = JSON.stringify(payload, null, 2);
-    const blob = new Blob([jsonStr], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
 
     const now = new Date();
@@ -583,7 +877,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 
     showToast(
-      `Layout tersimpan (${payload.drawings.length} objek gambar + pengaturan).`,
+      `Layout tersimpan (${payload.drawings.length} gambar + indikator + pengaturan).`,
       "success"
     );
   }
@@ -598,31 +892,28 @@
           throw new Error("Format file JSON tidak dikenali.");
         }
         if (parsed.settings && typeof parsed.settings === "object") {
-          settings = {
-            ...deepClone(DEFAULT_SETTINGS),
-            ...parsed.settings,
-            sessionVisibility: {
-              ...DEFAULT_SETTINGS.sessionVisibility,
-              ...(parsed.settings.sessionVisibility || {}),
-            },
-            colors: {
-              ...DEFAULT_SETTINGS.colors,
-              ...(parsed.settings.colors || {}),
-            },
-          };
+          settings = mergeSettings(parsed.settings);
           saveSettings();
         }
         const loadedDrawings = Array.isArray(parsed.drawings) ? parsed.drawings : [];
         if (drawingManager) {
+          drawingManager.setConfig({
+            riskUsd: settings.riskUsd,
+            contractSize: settings.contractSize,
+            leverage: settings.leverage,
+            equity: settings.equity,
+            fibTemplate: settings.fibTemplate,
+          });
           drawingManager.setDrawings(loadedDrawings);
           saveDrawingsToStorage(loadedDrawings);
         }
 
+        renderIndicatorSlotsUi();
         createMainSeries();
         applyThemeAndColors();
         renderActiveTimeframe(false, false);
         showToast(
-          `Layout berhasil dimuat: ${loadedDrawings.length} objek gambar & pengaturan diterapkan.`,
+          `Layout berhasil dimuat: ${loadedDrawings.length} gambar, indikator & pengaturan diterapkan.`,
           "success"
         );
       } catch (err) {
@@ -639,7 +930,7 @@
   }
 
   /* ========================================================================
-     Rendering & Timeframe Resampling (Full & Bar Replay)
+     Rendering & Timeframe Resampling
      ======================================================================== */
   function setRawDataset(dataset) {
     exitReplay(true);
@@ -710,6 +1001,10 @@
 
     sessionPrimitive.setBarsUtc(displayRes.utcSeconds, settings.timeframe);
     periodSeparatorPrimitive.setBars(displayRes.candles, settings.timeframe);
+    if (indicatorManager) {
+      indicatorManager.setConfig(settings.indicators);
+      indicatorManager.recomputeAll(displayRes.candles);
+    }
 
     const total = displayRes.candles.length;
     if (total > 0) {
@@ -744,6 +1039,7 @@
     }
 
     if (drawingManager) drawingManager.redraw();
+    updateIndicatorLegendAndBadge();
     updateLegendForBar(total > 0 ? displayRes.candles[total - 1] : null, total - 1);
     updateStatusBar();
     syncUiState();
@@ -779,6 +1075,9 @@
         theme: settings.theme,
         riskUsd: settings.riskUsd,
         contractSize: settings.contractSize,
+        leverage: settings.leverage,
+        equity: settings.equity,
+        fibTemplate: settings.fibTemplate,
       });
       renderSelectionToolbar(drawingManager.getSelected());
     }
@@ -786,7 +1085,7 @@
   }
 
   /* ========================================================================
-     Bar Replay Engine
+     Bar Replay Engine (with Live Real-Time Indicator Updates)
      ======================================================================== */
   function setCutSelectionMode(enable) {
     if (!rawDataset || !activeResampled || activeResampled.candles.length === 0) {
@@ -871,6 +1170,7 @@
     }
 
     const fullRes = getOrBuildFullResampled(settings.timeframe, settings.brokerOffset);
+    let openedNewBar = false;
 
     if (settings.replayStepMode === "m1") {
       replay.m1Index += 1;
@@ -899,6 +1199,7 @@
         lineData[lastPos].value = c;
         mainSeries.update(settings.chartType === "line" ? lineData[lastPos] : lastBar);
       } else {
+        openedNewBar = true;
         const newCandle = { time: bucketTime, open: o, high: h, low: l, close: c };
         const newLine = { time: bucketTime, value: c };
         candles.push(newCandle);
@@ -910,6 +1211,10 @@
         periodSeparatorPrimitive.appendBar(bucketTime, newBarIdx);
       }
 
+      if (indicatorManager) {
+        indicatorManager.updateLastBar(candles, openedNewBar);
+        updateIndicatorLegendAndBadge();
+      }
       if (drawingManager) drawingManager.redraw();
       if (!isCrosshairHovering) {
         const curLast = candles.length - 1;
@@ -943,7 +1248,12 @@
         candles[curLen - 1] = completed;
         lineData[curLen - 1] = completedLine;
         mainSeries.update(settings.chartType === "line" ? completedLine : completed);
+        if (indicatorManager) {
+          indicatorManager.updateLastBar(candles, false);
+          updateIndicatorLegendAndBadge();
+        }
       } else if (targetBucket === curLen) {
+        openedNewBar = true;
         const nextBar = { ...fullRes.candles[targetBucket] };
         const nextLine = { time: nextBar.time, value: nextBar.close };
         const nextUtc = fullRes.utcSeconds[targetBucket];
@@ -953,6 +1263,10 @@
         mainSeries.update(settings.chartType === "line" ? nextLine : nextBar);
         sessionPrimitive.appendBarUtc(nextUtc, targetBucket);
         periodSeparatorPrimitive.appendBar(nextBar.time, targetBucket);
+        if (indicatorManager) {
+          indicatorManager.updateLastBar(candles, true);
+          updateIndicatorLegendAndBadge();
+        }
       } else {
         renderActiveTimeframe(false, true);
       }
@@ -1006,7 +1320,7 @@
   }
 
   /* ========================================================================
-     Crosshair OHLC Legend, Formatting & Status Bar
+     Formatting, Legend & Status Bar
      ======================================================================== */
   function fmtPrice(v) {
     return typeof v === "number" && Number.isFinite(v) ? v.toFixed(2) : "-";
@@ -1106,11 +1420,7 @@
     const tfCount = activeResampled.candles.length.toLocaleString("id-ID");
     const offInfo = GoldDataEngine.OFFSET_MODES[settings.brokerOffset];
     const periodRule =
-      settings.timeframe === "D1"
-        ? "Bulan"
-        : settings.timeframe === "H4"
-        ? "Minggu"
-        : "Hari";
+      settings.timeframe === "D1" ? "Bulan" : settings.timeframe === "H4" ? "Minggu" : "Hari";
 
     dom.statusRange.textContent = replay.active
       ? `REPLAY: ${startStr} s/d ${fmtDateTimeBroker(activeEndTs)}`
@@ -1186,6 +1496,8 @@
     dom.hexWickDown.textContent = c.wickDownColor.toUpperCase();
     dom.hexLine.textContent = c.lineColor.toUpperCase();
 
+    dom.settingsEquity.value = String(settings.equity);
+    dom.settingsLeverage.value = String(settings.leverage);
     dom.settingsRiskUsd.value = String(settings.riskUsd);
     dom.settingsContractSize.value = String(settings.contractSize);
 
@@ -1199,6 +1511,10 @@
 
   function toggleSettingsPanel(forceOpen) {
     dom.layoutDropdown.classList.remove("open");
+    if (forceOpen !== false) {
+      dom.indicatorsPanel.classList.remove("open");
+      dom.indicatorsBackdrop.classList.remove("open");
+    }
     const shouldOpen =
       typeof forceOpen === "boolean"
         ? forceOpen
@@ -1233,10 +1549,7 @@
           setLoading(false);
           if (silentFallbackToSample) {
             handleLoadSample(true);
-            showToast(
-              "Data lokal belum tersedia. Memuat Data Sampel cadangan.",
-              "warn"
-            );
+            showToast("Data lokal belum tersedia. Memuat Data Sampel cadangan.", "warn");
           } else {
             showToast(err.message, "warn");
           }
@@ -1251,10 +1564,7 @@
         const ds = GoldDataEngine.generateSampleM1Data();
         setRawDataset(ds);
         if (!quiet) {
-          showToast(
-            `Data sampel dimuat (${ds.count.toLocaleString("id-ID")} bar M1 simulasi).`,
-            "success"
-          );
+          showToast(`Data sampel dimuat (${ds.count.toLocaleString("id-ID")} bar M1 simulasi).`, "success");
         }
       } catch (err) {
         showToast("Gagal membuat data sampel: " + err.message, "error");
@@ -1277,10 +1587,7 @@
             settings.brokerOffset
           );
           setRawDataset(ds);
-          showToast(
-            `Import berhasil: ${file.name} (${ds.count.toLocaleString("id-ID")} bar).`,
-            "success"
-          );
+          showToast(`Import berhasil: ${file.name} (${ds.count.toLocaleString("id-ID")} bar).`, "success");
         } catch (err) {
           showToast(err.message, "error");
         } finally {
@@ -1305,7 +1612,6 @@
         if (tf === settings.timeframe) return;
         settings.timeframe = tf;
         saveSettings();
-
         const visibleM1Count = replay.active ? replay.m1Index + 1 : rawDataset ? rawDataset.count : 0;
         if (tf === "M1" && visibleM1Count > 180000) {
           setLoading(true, "Menampilkan grafik M1...");
@@ -1357,6 +1663,43 @@
     dom.btnPeriod.addEventListener("click", () => setPeriodSeparator(!settings.periodSeparatorEnabled));
     dom.chkPeriodSeparator.addEventListener("change", (e) => setPeriodSeparator(e.target.checked));
 
+    // Indicators Popover & BB Controls
+    dom.btnIndicators.addEventListener("click", () => toggleIndicatorsPanel());
+    dom.btnCloseIndicators.addEventListener("click", () => toggleIndicatorsPanel(false));
+    dom.indicatorsBackdrop.addEventListener("click", () => toggleIndicatorsPanel(false));
+
+    const bindBbChange = () => {
+      const bb = settings.indicators.bb;
+      bb.enabled = dom.indBbEnabled.checked;
+      bb.fillEnabled = dom.indBbFill.checked;
+      const p = parseInt(dom.indBbPeriod.value, 10);
+      if (Number.isFinite(p) && p >= 2 && p <= 500) bb.period = p;
+      const sd = parseFloat(dom.indBbStdDev.value);
+      if (Number.isFinite(sd) && sd >= 0.1 && sd <= 10) bb.stdDev = sd;
+      bb.source = dom.indBbSource.value;
+      bb.lineWidth = parseFloat(dom.indBbWidth.value) || 1.5;
+      bb.upperColor = dom.indBbUpperColor.value;
+      bb.middleColor = dom.indBbMidColor.value;
+      bb.lowerColor = dom.indBbLowerColor.value;
+      applyIndicatorUpdates();
+    };
+    dom.indBbEnabled.addEventListener("change", bindBbChange);
+    dom.indBbFill.addEventListener("change", bindBbChange);
+    dom.indBbPeriod.addEventListener("input", bindBbChange);
+    dom.indBbStdDev.addEventListener("input", bindBbChange);
+    dom.indBbSource.addEventListener("change", bindBbChange);
+    dom.indBbWidth.addEventListener("change", bindBbChange);
+    dom.indBbUpperColor.addEventListener("input", bindBbChange);
+    dom.indBbMidColor.addEventListener("input", bindBbChange);
+    dom.indBbLowerColor.addEventListener("input", bindBbChange);
+
+    dom.btnResetIndicators.addEventListener("click", () => {
+      settings.indicators = GoldIndicators.normalizeConfig(null);
+      renderIndicatorSlotsUi();
+      applyIndicatorUpdates();
+      showToast("Pengaturan indikator dikembalikan ke default.", "success");
+    });
+
     // Bar Replay controls
     dom.btnReplayToggle.addEventListener("click", () => {
       if (replay.active) {
@@ -1395,18 +1738,16 @@
       );
     });
 
-    // Left Sidebar Drawing Tool Buttons
+    // Left Sidebar Drawing Tools
     dom.sidebarTools.forEach((btn) => {
       btn.addEventListener("click", () => {
         const tool = btn.dataset.tool;
         if (replay.selectingCut) setCutSelectionMode(false);
-        if (drawingManager) {
-          drawingManager.setTool(tool);
-        }
+        if (drawingManager) drawingManager.setTool(tool);
       });
     });
 
-    // Delete Selected & Clear All Drawings
+    // Delete Selected & Clear All
     const doDeleteSelected = () => {
       if (drawingManager && drawingManager.deleteSelected()) {
         showToast("Objek gambar dihapus.");
@@ -1442,30 +1783,33 @@
       if (drawingManager) drawingManager.updateSelected({ showLabels: dom.selFibLabels.checked });
     });
 
-    dom.selFibEditLevels.addEventListener("click", () => {
-      const sel = drawingManager && drawingManager.getSelected();
-      if (!sel || sel.type !== "fib") return;
-      const cur = (sel.levels || GoldDrawingManager.DEFAULT_FIB_LEVELS).join(", ");
-      openModal({
-        title: "Kustomisasi Level Fibonacci",
-        desc: "Masukkan daftar level dipisahkan koma (misal: 0, 0.236, 0.382, 0.5, 0.618, 0.786, 1):",
-        inputValue: cur,
-        inputPlaceholder: "0, 0.236, 0.382, 0.5, 0.618, 0.786, 1",
-        okLabel: "Terapkan",
-        showInput: true,
-        onConfirm: (val) => {
-          const parsed = String(val || "")
-            .split(",")
-            .map((s) => parseFloat(s.trim()))
-            .filter((n) => Number.isFinite(n) && n >= -2 && n <= 5);
-          if (parsed.length > 0) {
-            drawingManager.updateSelected({ levels: parsed });
-            showToast("Level Fibonacci diperbarui.", "success");
-          }
-        },
-      });
+    dom.selFibEditLevels.addEventListener("click", () => openFibChecklistModal());
+
+    // Fibonacci Checklist Modal Events
+    dom.btnCloseFibModal.addEventListener("click", closeFibChecklistModal);
+    dom.btnFibDone.addEventListener("click", closeFibChecklistModal);
+    dom.fibModalBackdrop.addEventListener("click", (e) => {
+      if (e.target === dom.fibModalBackdrop) closeFibChecklistModal();
     });
 
+    dom.btnFibAddLevel.addEventListener("click", () => {
+      const sel = drawingManager && drawingManager.getSelected();
+      if (!sel || sel.type !== "fib") return;
+      sel.fibLevels.push({ value: 2.0, enabled: true, showLabel: true, color: "#6366f1" });
+      persistFibChanges(sel);
+      renderFibChecklistRows(sel);
+    });
+
+    dom.btnFibResetLevels.addEventListener("click", () => {
+      const sel = drawingManager && drawingManager.getSelected();
+      if (!sel || sel.type !== "fib") return;
+      sel.fibLevels = GoldDrawingManager.cloneFibTemplate(GoldDrawingManager.DEFAULT_FIB_TEMPLATE);
+      persistFibChanges(sel);
+      renderFibChecklistRows(sel);
+      showToast("Level Fibonacci dikembalikan ke default (0 – 4.236).", "success");
+    });
+
+    // Text Selected Controls
     dom.selTextEdit.addEventListener("click", () => {
       const sel = drawingManager && drawingManager.getSelected();
       if (!sel || sel.type !== "text") return;
@@ -1488,45 +1832,107 @@
       }
     });
 
-    // Live Risk USD Update from RR Popup OR Settings Panel
-    const applyRiskUpdate = (usdVal, contractVal) => {
-      if (usdVal !== null && usdVal > 0) settings.riskUsd = usdVal;
-      if (contractVal !== null && contractVal > 0) settings.contractSize = contractVal;
+    // Selected RR Simulation Controls (Lot Auto/Manual, Leverage, Equity, Risk)
+    const applyRiskConfig = (patch) => {
+      if (patch.riskUsd > 0) settings.riskUsd = patch.riskUsd;
+      if (patch.contractSize > 0) settings.contractSize = patch.contractSize;
+      if (patch.equity > 0) settings.equity = patch.equity;
+      if (patch.leverage > 0) settings.leverage = patch.leverage;
       saveSettings();
       if (drawingManager) {
         drawingManager.setConfig({
           riskUsd: settings.riskUsd,
           contractSize: settings.contractSize,
+          equity: settings.equity,
+          leverage: settings.leverage,
         });
-        renderSelectionToolbar(drawingManager.getSelected());
       }
       dom.settingsRiskUsd.value = String(settings.riskUsd);
       dom.settingsContractSize.value = String(settings.contractSize);
+      dom.settingsEquity.value = String(settings.equity);
+      dom.settingsLeverage.value = String(settings.leverage);
     };
+
+    dom.selRrLotAuto.addEventListener("click", () => {
+      const sel = drawingManager && drawingManager.getSelected();
+      if (!sel || (sel.type !== "long_rr" && sel.type !== "short_rr")) return;
+      const nextMode = sel.lotMode === "manual" ? "auto" : "manual";
+      const curLot = parseFloat(dom.selRrLot.value);
+      drawingManager.updateSelected({
+        lotMode: nextMode,
+        manualLot: Number.isFinite(curLot) && curLot > 0 ? curLot : 0.1,
+      });
+    });
+
+    dom.selRrLot.addEventListener("input", () => {
+      const v = parseFloat(dom.selRrLot.value);
+      if (Number.isFinite(v) && v > 0 && drawingManager) {
+        drawingManager.updateSelected({ lotMode: "manual", manualLot: v });
+      }
+    });
+
+    dom.selRrLeverage.addEventListener("change", () => {
+      const lev = parseInt(dom.selRrLeverage.value, 10);
+      if (Number.isFinite(lev) && lev > 0) {
+        applyRiskConfig({ leverage: lev });
+        if (drawingManager) drawingManager.updateSelected({ leverage: lev });
+      }
+    });
+
+    dom.selRrEquity.addEventListener("input", () => {
+      const eq = parseFloat(dom.selRrEquity.value);
+      if (Number.isFinite(eq) && eq > 0) {
+        applyRiskConfig({ equity: eq });
+        if (drawingManager) drawingManager.updateSelected({ equity: eq });
+      }
+    });
 
     dom.selRrRisk.addEventListener("input", () => {
       const v = parseFloat(dom.selRrRisk.value);
-      if (Number.isFinite(v) && v > 0) applyRiskUpdate(v, null);
+      if (Number.isFinite(v) && v > 0) {
+        applyRiskConfig({ riskUsd: v });
+        if (drawingManager) {
+          drawingManager.updateSelected({ lotMode: "auto" });
+        }
+      }
+    });
+
+    dom.settingsEquity.addEventListener("input", () => {
+      const v = parseFloat(dom.settingsEquity.value);
+      if (Number.isFinite(v) && v > 0) {
+        applyRiskConfig({ equity: v });
+        if (drawingManager) renderSelectionToolbar(drawingManager.getSelected());
+      }
+    });
+    dom.settingsLeverage.addEventListener("change", () => {
+      const v = parseInt(dom.settingsLeverage.value, 10);
+      if (Number.isFinite(v) && v > 0) {
+        applyRiskConfig({ leverage: v });
+        if (drawingManager) renderSelectionToolbar(drawingManager.getSelected());
+      }
     });
     dom.settingsRiskUsd.addEventListener("input", () => {
       const v = parseFloat(dom.settingsRiskUsd.value);
-      if (Number.isFinite(v) && v > 0) applyRiskUpdate(v, null);
+      if (Number.isFinite(v) && v > 0) {
+        applyRiskConfig({ riskUsd: v });
+        if (drawingManager) renderSelectionToolbar(drawingManager.getSelected());
+      }
     });
     dom.settingsContractSize.addEventListener("input", () => {
       const v = parseFloat(dom.settingsContractSize.value);
-      if (Number.isFinite(v) && v > 0) applyRiskUpdate(null, v);
+      if (Number.isFinite(v) && v > 0) {
+        applyRiskConfig({ contractSize: v });
+        if (drawingManager) renderSelectionToolbar(drawingManager.getSelected());
+      }
     });
 
-    // Save / Load JSON Layout (Header Dropdown + Settings Panel)
+    // Save / Load JSON Layout
     dom.btnLayoutMenu.addEventListener("click", (e) => {
       e.stopPropagation();
       toggleLayoutDropdown();
     });
     document.addEventListener("click", (e) => {
-      if (
-        !dom.layoutDropdown.contains(e.target) &&
-        !dom.btnLayoutMenu.contains(e.target)
-      ) {
+      if (!dom.layoutDropdown.contains(e.target) && !dom.btnLayoutMenu.contains(e.target)) {
         dom.layoutDropdown.classList.remove("open");
       }
     });
@@ -1558,16 +1964,12 @@
     dom.modalBtnOk.addEventListener("click", confirmModal);
     dom.modalBtnCancel.addEventListener("click", () => {
       closeModal();
-      if (drawingManager && drawingManager.getTool() === "text") {
-        drawingManager.setTool("cursor");
-      }
+      if (drawingManager && drawingManager.getTool() === "text") drawingManager.setTool("cursor");
     });
     dom.modalBackdrop.addEventListener("click", (e) => {
       if (e.target === dom.modalBackdrop) {
         closeModal();
-        if (drawingManager && drawingManager.getTool() === "text") {
-          drawingManager.setTool("cursor");
-        }
+        if (drawingManager && drawingManager.getTool() === "text") drawingManager.setTool("cursor");
       }
     });
     dom.modalInput.addEventListener("keydown", (e) => {
@@ -1577,9 +1979,13 @@
       }
     });
 
-    // Keyboard shortcuts (Esc, Delete/Backspace, Replay Space/Arrows)
+    // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        if (dom.fibModalBackdrop.classList.contains("open")) {
+          closeFibChecklistModal();
+          return;
+        }
         if (modalState) {
           closeModal();
           return;
@@ -1593,6 +1999,7 @@
           }
         }
         toggleSettingsPanel(false);
+        toggleIndicatorsPanel(false);
         toggleLayoutDropdown(false);
         return;
       }
@@ -1621,7 +2028,7 @@
       }
     });
 
-    // Broker offset change
+    // Broker offset
     const onOffsetChange = (val) => {
       settings.brokerOffset = val;
       saveSettings();
@@ -1632,7 +2039,7 @@
     dom.offsetSelect.addEventListener("change", (e) => onOffsetChange(e.target.value));
     dom.settingsOffsetSelect.addEventListener("change", (e) => onOffsetChange(e.target.value));
 
-    // Data action buttons
+    // Data buttons
     dom.btnLoadLocal.addEventListener("click", () => handleLoadLocalData(false));
     dom.btnImportCsv.addEventListener("click", () => dom.csvFileInput.click());
     dom.csvFileInput.addEventListener("change", (e) => {
@@ -1645,7 +2052,7 @@
     dom.btnCloseSettings.addEventListener("click", () => toggleSettingsPanel(false));
     dom.settingsBackdrop.addEventListener("click", () => toggleSettingsPanel(false));
 
-    // Theme cards
+    // Theme & colors
     dom.themeCards.forEach((card) => {
       card.addEventListener("click", () => {
         settings.theme = card.dataset.themeChoice;
@@ -1654,7 +2061,6 @@
       });
     });
 
-    // Color pickers
     const bindColor = (inputEl, key) => {
       inputEl.addEventListener("input", () => {
         settings.colors[key] = inputEl.value;
@@ -1678,7 +2084,6 @@
       });
     });
 
-    // Session sub-controls
     const bindSessChk = (el, key) => {
       el.addEventListener("change", () => {
         settings.sessionVisibility[key] = el.checked;
@@ -1696,12 +2101,12 @@
       applyThemeAndColors();
     });
 
-    // Reset settings
     dom.btnResetSettings.addEventListener("click", () => {
       const keepTf = settings.timeframe;
-      settings = deepClone(DEFAULT_SETTINGS);
+      settings = getDefaultSettings();
       settings.timeframe = keepTf;
       saveSettings();
+      renderIndicatorSlotsUi();
       createMainSeries();
       applyThemeAndColors();
       renderActiveTimeframe(false, false);
@@ -1735,8 +2140,10 @@
      Bootstrap
      ======================================================================== */
   document.addEventListener("DOMContentLoaded", () => {
+    settings = loadSettings();
     cacheDom();
     initChart();
+    renderIndicatorSlotsUi();
     syncUiState();
     bindEvents();
     handleLoadLocalData(true);

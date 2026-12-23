@@ -1,34 +1,70 @@
 /**
- * GOLD_CHART_APP - Drawing Tools & Risk-to-Reward Engine (Phase 3)
+ * GOLD_CHART_APP - Drawing Tools & Risk-to-Reward Engine (Tahap 4)
  * ================================================================
  * Anchors all drawings strictly in (UTC timestamp, price) space so objects
  * stay pinned accurately across M1-D1 timeframe switches, broker offsets,
  * and Bar Replay. Mouse & Touch friendly (Pointer Events, zero pan conflict).
  *
- * Tools supported:
- *  - cursor    : Select, move (drag), resize (drag handles), delete
- *  - trendline : Two-point trendline
- *  - hline     : Horizontal S/R line with crisp right-axis price label
- *  - rect      : Supply/Demand / Base zone rectangle
- *  - fib       : Fibonacci Retracement (0, 0.236, 0.382, 0.5, 0.618, 0.786, 1)
- *  - text      : On-chart text annotation
- *  - long_rr   : Long Position (Buy RR) box with live R:R, pts & Lot calculator
- *  - short_rr  : Short Position (Sell RR) box with live R:R, pts & Lot calculator
+ * Tahap 4 Upgrades:
+ *  - Fibonacci Retracement checklist levels: 0 to 4.236 (423.6%) with per-level
+ *    line toggle, label toggle, ratio edit, and individual color.
+ *  - Long/Short RR simulation box: Lot (Auto or Manual), Leverage (1:100/500/1000),
+ *    Equity ($), Required Margin ($), Estimated Profit/Loss ($ & % of Equity).
+ *  - Clean handle placement on left/right borders so handles NEVER overlap Entry/TP/SL text!
  */
 
 (function (global) {
   "use strict";
 
-  const DEFAULT_FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
-  const FIB_COLORS = {
-    0: "#787b86",
-    0.236: "#f23645",
-    0.382: "#f59e0b",
-    0.5: "#089981",
-    0.618: "#2962ff",
-    0.786: "#8b5cf6",
-    1: "#787b86",
-  };
+  const DEFAULT_FIB_TEMPLATE = [
+    { value: 0, enabled: true, showLabel: true, color: "#787b86" },
+    { value: 0.236, enabled: true, showLabel: true, color: "#f23645" },
+    { value: 0.382, enabled: true, showLabel: true, color: "#f59e0b" },
+    { value: 0.5, enabled: true, showLabel: true, color: "#089981" },
+    { value: 0.618, enabled: true, showLabel: true, color: "#2962ff" },
+    { value: 0.786, enabled: true, showLabel: true, color: "#8b5cf6" },
+    { value: 1, enabled: true, showLabel: true, color: "#787b86" },
+    { value: 1.272, enabled: true, showLabel: true, color: "#0ea5e9" },
+    { value: 1.618, enabled: true, showLabel: true, color: "#ec4899" },
+    { value: 2.618, enabled: true, showLabel: true, color: "#f97316" },
+    { value: 3.618, enabled: true, showLabel: true, color: "#14b8a6" },
+    { value: 4.236, enabled: true, showLabel: true, color: "#e11d48" },
+  ];
+
+  function cloneFibTemplate(tpl) {
+    const src = Array.isArray(tpl) && tpl.length > 0 ? tpl : DEFAULT_FIB_TEMPLATE;
+    return src.map((item) => ({
+      value: Number(item.value),
+      enabled: item.enabled !== false,
+      showLabel: item.showLabel !== false,
+      color: item.color || "#2962ff",
+    }));
+  }
+
+  /**
+   * Normalize legacy Stage 3 Fib objects (`levels: [0, 0.236, ...]`) into Tahap 4 `fibLevels` objects.
+   */
+  function normalizeFibLevels(obj, fallbackTemplate) {
+    if (Array.isArray(obj.fibLevels) && obj.fibLevels.length > 0) {
+      return obj.fibLevels.map((lv) => ({
+        value: Number(lv.value),
+        enabled: lv.enabled !== false,
+        showLabel: lv.showLabel !== false,
+        color: lv.color || obj.color || "#2962ff",
+      }));
+    }
+    if (Array.isArray(obj.levels) && obj.levels.length > 0) {
+      const colorMap = new Map(DEFAULT_FIB_TEMPLATE.map((t) => [t.value, t.color]));
+      const showLbl = obj.showLabels !== false;
+      return obj.levels.map((v) => ({
+        value: Number(v),
+        enabled: true,
+        showLabel: showLbl,
+        color: colorMap.get(Number(v)) || obj.color || "#2962ff",
+      }));
+    }
+    return cloneFibTemplate(fallbackTemplate);
+  }
 
   function genId() {
     return "drw_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
@@ -37,9 +73,7 @@
   function hexToRgba(hex, alpha) {
     if (!hex || typeof hex !== "string") return `rgba(41, 98, 255, ${alpha})`;
     let c = hex.replace("#", "").trim();
-    if (c.length === 3) {
-      c = c[0] + c[0] + c[1] + c[1] + c[2] + c[2];
-    }
+    if (c.length === 3) c = c[0] + c[0] + c[1] + c[1] + c[2] + c[2];
     if (c.length !== 6) return `rgba(41, 98, 255, ${alpha})`;
     const r = parseInt(c.slice(0, 2), 16);
     const g = parseInt(c.slice(2, 4), 16);
@@ -57,16 +91,57 @@
     return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
   }
 
-  function calcRRMetrics(obj, riskUsd, contractSize) {
+  /**
+   * Compute full XAUUSD RR simulation metrics:
+   *  - R:R ratio, SL/TP distance in USD & points (100 pts = $1.00)
+   *  - Lot size (Auto from Risk USD or Manual Lot)
+   *  - Required Margin = (Entry * Lot * ContractSize) / Leverage
+   *  - Estimated Profit ($) & Loss ($) and % of Equity
+   */
+  function calcRRMetrics(obj, riskUsd, contractSize, leverage, equity) {
     const slDist = Math.abs(obj.entry - obj.sl);
     const tpDist = Math.abs(obj.tp - obj.entry);
     const rr = slDist > 0.001 ? tpDist / slDist : 0;
     const slPts = Math.round(slDist * 100);
     const tpPts = Math.round(tpDist * 100);
+
     const contract = contractSize > 0 ? contractSize : 100;
     const risk = riskUsd > 0 ? riskUsd : 50;
-    const lot = slDist > 0.001 ? risk / (slDist * contract) : 0;
-    return { slDist, tpDist, rr, slPts, tpPts, lot, risk, contract };
+    const lev = obj.leverage > 0 ? obj.leverage : leverage > 0 ? leverage : 500;
+    const eq = obj.equity > 0 ? obj.equity : equity > 0 ? equity : 1000;
+
+    let lot;
+    const isManualLot = obj.lotMode === "manual" && Number(obj.manualLot) > 0;
+    if (isManualLot) {
+      lot = Number(obj.manualLot);
+    } else {
+      lot = slDist > 0.001 ? risk / (slDist * contract) : 0;
+    }
+
+    const margin = (obj.entry * lot * contract) / lev;
+    const profitUsd = tpDist * lot * contract;
+    const lossUsd = slDist * lot * contract;
+    const profitPct = eq > 0 ? (profitUsd / eq) * 100 : 0;
+    const lossPct = eq > 0 ? (lossUsd / eq) * 100 : 0;
+
+    return {
+      slDist,
+      tpDist,
+      rr,
+      slPts,
+      tpPts,
+      lot,
+      isManualLot,
+      margin,
+      profitUsd,
+      lossUsd,
+      profitPct,
+      lossPct,
+      risk,
+      contract,
+      leverage: lev,
+      equity: eq,
+    };
   }
 
   /* ========================================================================
@@ -180,6 +255,7 @@
       ctx.textAlign = "left";
       ctx.fillText(text, rx + padX, ry + boxH / 2 + 0.5);
       ctx.restore();
+      return boxW / hpr;
     }
 
     _drawObject(ctx, obj, isSel, isPrev, metrics, hpr, vpr, cssW, cssH, bmpW, isDark) {
@@ -241,8 +317,8 @@
         const rx = Math.max(x1, x2);
         const ty = Math.min(y1, y2);
         const by = Math.max(y1, y2);
-
         const col = obj.color || "#2962ff";
+
         ctx.save();
         ctx.fillStyle = hexToRgba(col, obj.fillAlpha || 0.14);
         ctx.fillRect(lx * hpr, ty * vpr, Math.max(1, (rx - lx) * hpr), Math.max(1, (by - ty) * vpr));
@@ -270,16 +346,12 @@
 
         const lx = Math.min(x1, x2);
         const rx = Math.max(x1, x2);
-        const levels =
-          Array.isArray(obj.levels) && obj.levels.length > 0
-            ? obj.levels
-            : DEFAULT_FIB_LEVELS;
-        const showLabels = obj.showLabels !== false;
+        const fibLevels = normalizeFibLevels(obj, m._fibTemplate);
         const pStart = obj.p1.price;
         const pDiff = obj.p2.price - obj.p1.price;
 
         ctx.save();
-        // Diagonal dashed anchor line
+        // Diagonal anchor guide
         ctx.strokeStyle = isDark ? "rgba(200,206,220,0.45)" : "rgba(90,98,118,0.45)";
         ctx.lineWidth = Math.max(1, 1 * hpr);
         ctx.setLineDash([4 * hpr, 4 * hpr]);
@@ -289,8 +361,10 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Soft golden pocket fill between 0.5 and 0.618 if both exist
-        if (levels.includes(0.5) && levels.includes(0.618)) {
+        // Soft golden pocket highlight if both 0.5 and 0.618 are enabled
+        const has50 = fibLevels.some((l) => l.enabled && Math.abs(l.value - 0.5) < 1e-4);
+        const has618 = fibLevels.some((l) => l.enabled && Math.abs(l.value - 0.618) < 1e-4);
+        if (has50 && has618) {
           const y50 = m.priceToY(pStart + pDiff * 0.5);
           const y618 = m.priceToY(pStart + pDiff * 0.618);
           if (y50 !== null && y618 !== null) {
@@ -308,26 +382,33 @@
         ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
         ctx.textBaseline = "bottom";
 
-        for (let i = 0; i < levels.length; i++) {
-          const lv = levels[i];
-          const lvPrice = pStart + pDiff * lv;
+        for (let i = 0; i < fibLevels.length; i++) {
+          const lv = fibLevels[i];
+          if (!lv.enabled) continue;
+          const lvPrice = pStart + pDiff * lv.value;
           const ly = m.priceToY(lvPrice);
           if (ly === null) continue;
 
-          const lvCol = FIB_COLORS[lv] || obj.color || "#2962ff";
+          const lvCol = lv.color || obj.color || "#2962ff";
           const yBmp = Math.round(ly * vpr) + 0.5;
+          const isKey =
+            Math.abs(lv.value - 0.5) < 1e-4 ||
+            Math.abs(lv.value - 0.618) < 1e-4 ||
+            Math.abs(lv.value - 1.618) < 1e-4 ||
+            Math.abs(lv.value - 4.236) < 1e-4;
 
           ctx.strokeStyle = lvCol;
-          ctx.lineWidth = Math.max(1, (lv === 0.5 || lv === 0.618 ? 1.5 : 1.1) * hpr);
+          ctx.lineWidth = Math.max(1, (isKey ? 1.5 : 1.1) * hpr);
           ctx.beginPath();
           ctx.moveTo(lx * hpr, yBmp);
           ctx.lineTo(rx * hpr, yBmp);
           ctx.stroke();
 
-          if (showLabels) {
+          if (lv.showLabel && obj.showLabels !== false) {
             ctx.fillStyle = lvCol;
             ctx.textAlign = "left";
-            const txt = `${lv} (${lvPrice.toFixed(2)})`;
+            const pctStr = (lv.value * 100).toFixed(1).replace(/\.0$/, "") + "%";
+            const txt = `${lv.value} (${pctStr}) · ${lvPrice.toFixed(2)}`;
             ctx.fillText(txt, (lx + 4) * hpr, yBmp - 2 * vpr);
           }
         }
@@ -358,7 +439,6 @@
         const bw = tw + padX * 2;
         const bh = th + padY * 2;
 
-        // Subtle card backdrop so text is always legible over candles
         ctx.fillStyle = isDark ? "rgba(24, 28, 39, 0.86)" : "rgba(255, 255, 255, 0.9)";
         ctx.strokeStyle = isSel
           ? "#2962ff"
@@ -375,13 +455,7 @@
         ctx.fillText(txt, x * hpr, y * vpr + 0.5);
         ctx.restore();
 
-        // Store last measured CSS bounding box for crisp hit-testing
-        obj._bbox = {
-          x: bx / hpr,
-          y: by / vpr,
-          w: bw / hpr,
-          h: bh / vpr,
-        };
+        obj._bbox = { x: bx / hpr, y: by / vpr, w: bw / hpr, h: bh / vpr };
         return;
       }
 
@@ -395,7 +469,7 @@
 
         const lx = Math.min(x1, x2);
         const rx = Math.max(x1, x2);
-        const wCss = Math.max(24, rx - lx);
+        const wCss = Math.max(28, rx - lx);
         const tpCol = obj.color || "#089981";
         const slCol = obj.slColor || "#f23645";
 
@@ -405,14 +479,14 @@
         const slH = Math.abs(ySl - yEntry);
 
         ctx.save();
-        // Take Profit area (Soft Green)
+        // Profit Zone (Soft Green)
         ctx.fillStyle = hexToRgba(tpCol, isDark ? 0.22 : 0.16);
         ctx.fillRect(lx * hpr, tpTop * vpr, wCss * hpr, Math.max(1, tpH * vpr));
-        // Stop Loss area (Soft Red)
+        // Loss Zone (Soft Red)
         ctx.fillStyle = hexToRgba(slCol, isDark ? 0.22 : 0.16);
         ctx.fillRect(lx * hpr, slTop * vpr, wCss * hpr, Math.max(1, slH * vpr));
 
-        // TP Border Line
+        // TP Line
         ctx.strokeStyle = tpCol;
         ctx.lineWidth = Math.max(1.2, 1.5 * hpr);
         ctx.beginPath();
@@ -420,14 +494,14 @@
         ctx.lineTo((lx + wCss) * hpr, Math.round(yTp * vpr) + 0.5);
         ctx.stroke();
 
-        // SL Border Line
+        // SL Line
         ctx.strokeStyle = slCol;
         ctx.beginPath();
         ctx.moveTo(lx * hpr, Math.round(ySl * vpr) + 0.5);
         ctx.lineTo((lx + wCss) * hpr, Math.round(ySl * vpr) + 0.5);
         ctx.stroke();
 
-        // Entry Middle Line
+        // Entry Line
         ctx.strokeStyle = isSel ? "#2962ff" : isDark ? "#b2b5be" : "#4a5264";
         ctx.lineWidth = Math.max(1.2, (isSel ? 1.8 : 1.3) * hpr);
         ctx.beginPath();
@@ -435,47 +509,58 @@
         ctx.lineTo((lx + wCss) * hpr, Math.round(yEntry * vpr) + 0.5);
         ctx.stroke();
 
-        // Compute live R:R, pts, and Lot size
-        const stats = calcRRMetrics(obj, m._riskUsd, m._contractSize);
-        const dirLabel = obj.type === "long_rr" ? "BUY" : "SELL";
-        const labelX = Math.max(6, Math.min(cssW - 190, lx + 4));
+        // Full Live Simulation Metrics (R:R, pts, Lot, Margin, Profit/Loss $ & % Equity)
+        const stats = calcRRMetrics(
+          obj,
+          m._riskUsd,
+          m._contractSize,
+          m._leverage,
+          m._equity
+        );
+        const isLong = obj.type === "long_rr";
+        const dirLabel = isLong ? "BUY" : "SELL";
 
-        // TP Label
-        const tpSign = obj.type === "long_rr" ? "+" : "-";
+        // Gutter of 13px from left border so left-edge handles NEVER touch text!
+        const labelX = Math.max(14, Math.min(cssW - 260, lx + 13));
+
+        // TP Info Pill (outside TP border)
+        const tpSign = isLong ? "+" : "-";
+        const tpText = `TP ${obj.tp.toFixed(2)} (${tpSign}${stats.tpDist.toFixed(2)} / ${stats.tpPts} pts) · +$${stats.profitUsd.toFixed(2)} (+${stats.profitPct.toFixed(1)}%)`;
         this._drawPill(
           ctx,
-          `TP ${obj.tp.toFixed(2)} (${tpSign}${stats.tpDist.toFixed(2)} / ${stats.tpPts} pts)`,
+          tpText,
           labelX,
-          yTp + (yTp < yEntry ? -11 : 11),
-          hexToRgba(tpCol, 0.92),
+          yTp + (yTp < yEntry ? -12 : 12),
+          hexToRgba(tpCol, 0.93),
           "#ffffff",
           hpr,
           vpr,
           false
         );
 
-        // SL Label
-        const slSign = obj.type === "long_rr" ? "-" : "+";
+        // SL Info Pill (outside SL border)
+        const slSign = isLong ? "-" : "+";
+        const slText = `SL ${obj.sl.toFixed(2)} (${slSign}${stats.slDist.toFixed(2)} / ${stats.slPts} pts) · -$${stats.lossUsd.toFixed(2)} (-${stats.lossPct.toFixed(1)}%)`;
         this._drawPill(
           ctx,
-          `SL ${obj.sl.toFixed(2)} (${slSign}${stats.slDist.toFixed(2)} / ${stats.slPts} pts)`,
+          slText,
           labelX,
-          ySl + (ySl > yEntry ? 11 : -11),
-          hexToRgba(slCol, 0.92),
+          ySl + (ySl > yEntry ? 12 : -12),
+          hexToRgba(slCol, 0.93),
           "#ffffff",
           hpr,
           vpr,
           false
         );
 
-        // Entry Summary Banner (R:R + Lot)
-        const centerText = `${dirLabel}  R:R 1:${stats.rr.toFixed(2)}  |  Lot: ${stats.lot.toFixed(2)} ($${stats.risk})`;
+        // Entry Summary Banner — positioned cleanly with 13px left gutter from Entry handle
+        const centerText = `${dirLabel}  R:R 1:${stats.rr.toFixed(2)}  |  ${stats.lot.toFixed(2)} lot  |  Margin $${stats.margin.toFixed(2)}`;
         this._drawPill(
           ctx,
           centerText,
           labelX,
           yEntry,
-          isDark ? "rgba(30, 34, 45, 0.95)" : "rgba(19, 23, 34, 0.9)",
+          isDark ? "rgba(30, 34, 45, 0.95)" : "rgba(19, 23, 34, 0.92)",
           "#ffffff",
           hpr,
           vpr,
@@ -484,13 +569,16 @@
 
         ctx.restore();
 
+        // Clean non-overlapping handles:
+        //  - Left border: TP handle at (lx, yTp), Entry handle at (lx, yEntry), SL handle at (lx, ySl)
+        //    -> all sit 13px to the LEFT of the text pills (ZERO text overlap on both Long & Short RR!)
+        //  - Right border: Width resize handle at midpoint of Profit zone (lx + wCss, (yEntry + yTp)/2)
+        //    -> NEVER collides with Entry text banner even on narrow boxes!
         if (isSel) {
-          const midX = lx + wCss * 0.5;
-          this._drawHandle(ctx, midX, yTp, hpr, vpr, tpCol);
-          this._drawHandle(ctx, midX, yEntry, hpr, vpr, "#2962ff");
-          this._drawHandle(ctx, midX, ySl, hpr, vpr, slCol);
+          this._drawHandle(ctx, lx, yTp, hpr, vpr, tpCol);
           this._drawHandle(ctx, lx, yEntry, hpr, vpr, "#2962ff");
-          this._drawHandle(ctx, lx + wCss, yEntry, hpr, vpr, "#2962ff");
+          this._drawHandle(ctx, lx, ySl, hpr, vpr, slCol);
+          this._drawHandle(ctx, lx + wCss, (yEntry + yTp) * 0.5, hpr, vpr, "#2962ff");
         }
       }
     }
@@ -515,7 +603,7 @@
     constructor(options) {
       const opts = options || {};
       this._container = opts.container;
-      this._getContext = opts.getContext; // () => { activeResampled, timeframe, brokerOffset, isCutMode }
+      this._getContext = opts.getContext;
       this._onChange = opts.onChange || (() => {});
       this._onSelect = opts.onSelect || (() => {});
       this._onToolChange = opts.onToolChange || (() => {});
@@ -532,19 +620,20 @@
       this._theme = opts.theme || "light";
       this._riskUsd = typeof opts.riskUsd === "number" ? opts.riskUsd : 50;
       this._contractSize = typeof opts.contractSize === "number" ? opts.contractSize : 100;
+      this._leverage = typeof opts.leverage === "number" ? opts.leverage : 500;
+      this._equity = typeof opts.equity === "number" ? opts.equity : 1000;
+      this._fibTemplate = cloneFibTemplate(opts.fibTemplate);
 
-      // Live interaction state
       this._previewObj = null;
       this._draftOriginPx = null;
       this._waitingSecondClick = false;
-      this._dragState = null; // { objId, handle, startPx, startPy, snapshot }
+      this._dragState = null;
       this._activePointerId = null;
       this._activePointers = new Set();
 
       this._bindPointerEvents();
     }
 
-    /* ---------- Lightweight Charts v5 ISeriesPrimitive Hooks ---------- */
     attached(param) {
       this._chart = param.chart;
       this._series = param.series;
@@ -581,17 +670,19 @@
     }
 
     redraw() {
-      if (this._requestUpdate) {
-        this._requestUpdate();
-      }
+      if (this._requestUpdate) this._requestUpdate();
     }
 
-    /* ---------- Public API ---------- */
     setConfig(cfg) {
       if (typeof cfg.theme === "string") this._theme = cfg.theme;
       if (typeof cfg.riskUsd === "number" && cfg.riskUsd > 0) this._riskUsd = cfg.riskUsd;
       if (typeof cfg.contractSize === "number" && cfg.contractSize > 0) {
         this._contractSize = cfg.contractSize;
+      }
+      if (typeof cfg.leverage === "number" && cfg.leverage > 0) this._leverage = cfg.leverage;
+      if (typeof cfg.equity === "number" && cfg.equity > 0) this._equity = cfg.equity;
+      if (Array.isArray(cfg.fibTemplate) && cfg.fibTemplate.length > 0) {
+        this._fibTemplate = cloneFibTemplate(cfg.fibTemplate);
       }
       this.redraw();
     }
@@ -599,9 +690,7 @@
     setTool(tool) {
       this._activeTool = tool || "cursor";
       this._cancelDraft();
-      if (this._activeTool !== "cursor") {
-        this.selectById(null);
-      }
+      if (this._activeTool !== "cursor") this.selectById(null);
       this._onToolChange(this._activeTool);
       this.redraw();
     }
@@ -619,7 +708,14 @@
     }
 
     setDrawings(list) {
-      this._drawings = Array.isArray(list) ? JSON.parse(JSON.stringify(list)) : [];
+      this._drawings = Array.isArray(list)
+        ? JSON.parse(JSON.stringify(list)).map((d) => {
+            if (d && d.type === "fib") {
+              d.fibLevels = normalizeFibLevels(d, this._fibTemplate);
+            }
+            return d;
+          })
+        : [];
       this._selectedId = null;
       this._cancelDraft();
       this._onSelect(null);
@@ -693,7 +789,6 @@
       const tfSec =
         (global.GoldDataEngine && global.GoldDataEngine.TIMEFRAME_SECONDS[ctx.timeframe]) || 3600;
 
-      // Pick a valid integer reference index inside the dataset
       const refIdx = Math.max(0, Math.min(n - 1, Math.round(vis.from)));
       const refX = timeScale.logicalToCoordinate(refIdx);
       if (refX === null) return null;
@@ -706,7 +801,6 @@
           barStep = Math.abs(nextX - refX);
         }
       }
-
       return { utcArr, n, tfSec, refIdx, refX, barStep };
     }
 
@@ -714,13 +808,11 @@
       if (!metrics || !Number.isFinite(utcSec)) return null;
       const { utcArr, n, tfSec, refIdx, refX, barStep } = metrics;
       let fIdx;
-
       if (utcSec <= utcArr[0]) {
         fIdx = -(utcArr[0] - utcSec) / tfSec;
       } else if (utcSec >= utcArr[n - 1]) {
         fIdx = n - 1 + (utcSec - utcArr[n - 1]) / tfSec;
       } else {
-        // Binary search for largest index i where utcArr[i] <= utcSec
         let lo = 0;
         let hi = n - 1;
         while (lo <= hi) {
@@ -732,7 +824,6 @@
         const span = Math.max(1, utcArr[i + 1] - utcArr[i]);
         fIdx = i + (utcSec - utcArr[i]) / span;
       }
-
       return refX + (fIdx - refIdx) * barStep;
     }
 
@@ -740,13 +831,8 @@
       if (!metrics) return null;
       const { utcArr, n, tfSec, refIdx, refX, barStep } = metrics;
       const fIdx = refIdx + (px - refX) / barStep;
-
-      if (fIdx <= 0) {
-        return Math.round(utcArr[0] + fIdx * tfSec);
-      }
-      if (fIdx >= n - 1) {
-        return Math.round(utcArr[n - 1] + (fIdx - (n - 1)) * tfSec);
-      }
+      if (fIdx <= 0) return Math.round(utcArr[0] + fIdx * tfSec);
+      if (fIdx >= n - 1) return Math.round(utcArr[n - 1] + (fIdx - (n - 1)) * tfSec);
       const i = Math.floor(fIdx);
       const frac = fIdx - i;
       return Math.round(utcArr[i] + frac * (utcArr[i + 1] - utcArr[i]));
@@ -763,21 +849,19 @@
       return p !== null && Number.isFinite(p) ? Math.round(p * 100) / 100 : null;
     }
 
-    /* ---------- Hit Testing (Mouse & Touch Radius) ---------- */
+    /* ---------- Hit Testing ---------- */
     _hitTest(px, py, isTouch) {
       const metrics = this._getTimeMetrics();
       if (!metrics) return null;
-      const hr = isTouch ? 18 : 10; // handle radius
-      const lr = isTouch ? 14 : 8;  // line hit tolerance
+      const hr = isTouch ? 18 : 10;
+      const lr = isTouch ? 14 : 8;
 
-      // 1. Check handles of currently selected object FIRST
       const sel = this.getSelected();
       if (sel) {
         const hHit = this._hitTestHandles(sel, px, py, metrics, hr);
         if (hHit) return { obj: sel, handle: hHit };
       }
 
-      // 2. Check all objects top-to-bottom (reverse creation order)
       for (let i = this._drawings.length - 1; i >= 0; i--) {
         const obj = this._drawings[i];
         const hHit = this._hitTestHandles(obj, px, py, metrics, hr);
@@ -785,7 +869,6 @@
         const bodyHit = this._hitTestBody(obj, px, py, metrics, lr);
         if (bodyHit) return { obj, handle: bodyHit };
       }
-
       return null;
     }
 
@@ -816,14 +899,18 @@
         if (x1 === null || x2 === null || yEntry === null || ySl === null || yTp === null) return null;
         const lx = Math.min(x1, x2);
         const rx = Math.max(x1, x2);
-        const midX = (lx + rx) * 0.5;
-        if (Math.hypot(px - midX, py - yTp) <= hr) return "tp";
-        if (Math.hypot(px - midX, py - ySl) <= hr) return "sl";
-        if (Math.hypot(px - midX, py - yEntry) <= hr) return "entry";
-        if (Math.hypot(px - lx, py - yEntry) <= hr) return "left";
-        if (Math.hypot(px - rx, py - yEntry) <= hr) return "right";
+        const wCss = Math.max(28, rx - lx);
+        const rightX = lx + wCss;
+
+        // Left-border vertical drag handles
+        if (Math.hypot(px - lx, py - yTp) <= hr) return "tp";
+        if (Math.hypot(px - lx, py - ySl) <= hr) return "sl";
+        if (Math.hypot(px - lx, py - yEntry) <= hr) return "entry";
+        // Right-border width resize handle
+        if (Math.hypot(px - rightX, py - (yEntry + yTp) * 0.5) <= hr) return "right";
+
         // Direct line drag along TP, SL, or Entry horizontally within the box
-        if (px >= lx - 6 && px <= rx + 6) {
+        if (px >= lx - 6 && px <= rightX + 6) {
           if (Math.abs(py - yTp) <= hr * 0.75) return "tp";
           if (Math.abs(py - ySl) <= hr * 0.75) return "sl";
           if (Math.abs(py - yEntry) <= hr * 0.75) return "entry";
@@ -854,9 +941,7 @@
           const rx = Math.max(x1, x2);
           const ty = Math.min(y1, y2);
           const by = Math.max(y1, y2);
-          if (px >= lx - lr && px <= rx + lr && py >= ty - lr && py <= by + lr) {
-            return "move";
-          }
+          if (px >= lx - lr && px <= rx + lr && py >= ty - lr && py <= by + lr) return "move";
         }
       } else if (obj.type === "fib") {
         const x1 = this._utcToX(obj.p1.utcSec, metrics);
@@ -868,10 +953,11 @@
           const lx = Math.min(x1, x2);
           const rx = Math.max(x1, x2);
           if (px >= lx && px <= rx) {
-            const levels = obj.levels || DEFAULT_FIB_LEVELS;
+            const levels = normalizeFibLevels(obj, this._fibTemplate);
             const pDiff = obj.p2.price - obj.p1.price;
             for (let i = 0; i < levels.length; i++) {
-              const ly = this.priceToY(obj.p1.price + pDiff * levels[i]);
+              if (!levels[i].enabled) continue;
+              const ly = this.priceToY(obj.p1.price + pDiff * levels[i].value);
               if (ly !== null && Math.abs(py - ly) <= lr) return "move";
             }
           }
@@ -897,13 +983,13 @@
           const rx = Math.max(x1, x2);
           const ty = Math.min(ySl, yTp);
           const by = Math.max(ySl, yTp);
-          if (px >= lx && px <= rx && py >= ty && py <= by) return "move";
+          if (px >= lx && px <= Math.max(rx, lx + 28) && py >= ty && py <= by) return "move";
         }
       }
       return null;
     }
 
-    /* ---------- Pointer Events (Mouse + Touch Pinch-Safe) ---------- */
+    /* ---------- Pointer Events ---------- */
     _setChartNavEnabled(enabled) {
       if (!this._chart) return;
       this._chart.applyOptions({
@@ -945,7 +1031,6 @@
         if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
         this._activePointers.add(e.pointerId);
 
-        // Multi-touch (2 fingers on iPad) -> immediately yield to native pinch-zoom
         if (this._activePointers.size > 1) {
           if (this._dragState) {
             this._dragState = null;
@@ -958,7 +1043,6 @@
         if (!ctx || ctx.isCutMode) return;
 
         const pt = this._getLocalCoords(e);
-        // Ignore clicks on right price axis (~62px) or bottom time axis (~26px)
         if (pt.x > pt.width - 62 || pt.y > pt.height - 26) return;
 
         const metrics = this._getTimeMetrics();
@@ -967,7 +1051,6 @@
         const price = this.yToPrice(pt.y);
         if (utcSec === null || price === null) return;
 
-        // ---- MODE 1: CURSOR / SELECT / DRAG ----
         if (this._activeTool === "cursor") {
           const hit = this._hitTest(pt.x, pt.y, e.pointerType === "touch");
           if (hit) {
@@ -985,57 +1068,51 @@
               snapshot: JSON.parse(JSON.stringify(hit.obj)),
             };
             this._setChartNavEnabled(false);
-            try {
-              el.setPointerCapture(e.pointerId);
-            } catch (_) {}
-          } else {
-            // Clicked empty chart area -> deselect but DO NOT block native chart pan/zoom!
-            if (this._selectedId) {
-              this.selectById(null);
-            }
+            try { el.setPointerCapture(e.pointerId); } catch (_) {}
+          } else if (this._selectedId) {
+            this.selectById(null);
           }
           return;
         }
 
-        // ---- MODE 2: DRAWING PLACEMENT ----
         e.stopPropagation();
         e.preventDefault();
         this._activePointerId = e.pointerId;
 
         if (this._activeTool === "hline") {
-          const obj = {
+          this._commitNewDrawing({
             id: genId(),
             type: "hline",
             price,
             color: "#f59e0b",
             lineWidth: 1.5,
-          };
-          this._commitNewDrawing(obj);
+          });
           return;
         }
 
         if (this._activeTool === "long_rr" || this._activeTool === "short_rr") {
-          // Estimate proportional default SL/TP distance from current visible chart price height
           const pTop = this.yToPrice(pt.height * 0.15);
           const pBot = this.yToPrice(pt.height * 0.85);
-          const visibleSpan =
-            pTop !== null && pBot !== null ? Math.abs(pTop - pBot) : 12;
+          const visibleSpan = pTop !== null && pBot !== null ? Math.abs(pTop - pBot) : 12;
           const slDist = Math.max(0.5, Math.round(visibleSpan * 0.12 * 100) / 100);
-          const tpDist = Math.round(slDist * 2.0 * 100) / 100; // Default 1:2.0 RR
+          const tpDist = Math.round(slDist * 2.0 * 100) / 100;
           const isLong = this._activeTool === "long_rr";
 
-          const obj = {
+          this._commitNewDrawing({
             id: genId(),
             type: this._activeTool,
             t1: utcSec,
-            t2: utcSec + Math.round(metrics.tfSec * 18),
+            t2: utcSec + Math.round(metrics.tfSec * 22),
             entry: price,
             sl: Math.round((isLong ? price - slDist : price + slDist) * 100) / 100,
             tp: Math.round((isLong ? price + tpDist : price - tpDist) * 100) / 100,
             color: "#089981",
             slColor: "#f23645",
-          };
-          this._commitNewDrawing(obj);
+            lotMode: "auto",
+            manualLot: 0.1,
+            leverage: this._leverage,
+            equity: this._equity,
+          });
           return;
         }
 
@@ -1046,26 +1123,23 @@
               this.setTool("cursor");
               return;
             }
-            const obj = {
+            this._commitNewDrawing({
               id: genId(),
               type: "text",
               p1: { utcSec, price },
               text: clean,
               color: this._theme === "dark" ? "#e0e3eb" : "#131722",
               fontSize: 13,
-            };
-            this._commitNewDrawing(obj);
+            });
           };
           if (this._requestTextInput) {
             this._requestTextInput("Tambah Catatan di Grafik", "", placeText);
           } else {
-            const typed = global.prompt("Masukkan teks catatan:", "");
-            placeText(typed);
+            placeText(global.prompt("Masukkan teks catatan:", ""));
           }
           return;
         }
 
-        // Two-point tools: trendline, rect, fib
         if (this._waitingSecondClick && this._previewObj) {
           this._previewObj.p2 = { utcSec, price };
           const finished = this._previewObj;
@@ -1077,7 +1151,6 @@
           return;
         }
 
-        // First point placed
         this._draftOriginPx = { x: pt.x, y: pt.y };
         this._waitingSecondClick = false;
         this._setChartNavEnabled(false);
@@ -1087,26 +1160,23 @@
           type: this._activeTool,
           p1: { utcSec, price },
           p2: { utcSec: utcSec + metrics.tfSec * 4, price },
-          color: this._activeTool === "rect" ? "#2962ff" : "#2962ff",
+          color: "#2962ff",
         };
         if (this._activeTool === "trendline") base.lineWidth = 2;
         if (this._activeTool === "rect") base.fillAlpha = 0.14;
         if (this._activeTool === "fib") {
-          base.levels = [...DEFAULT_FIB_LEVELS];
+          base.fibLevels = cloneFibTemplate(this._fibTemplate);
           base.showLabels = true;
         }
 
         this._previewObj = base;
         this.redraw();
-        try {
-          el.setPointerCapture(e.pointerId);
-        } catch (_) {}
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
       };
 
       const onPointerMove = (e) => {
         const pt = this._getLocalCoords(e);
 
-        // Update hover cursor in cursor mode
         if (this._activeTool === "cursor" && !this._dragState && e.pointerType === "mouse") {
           const ctx = this._getContext();
           if (ctx && !ctx.isCutMode) {
@@ -1115,7 +1185,7 @@
               el.style.cursor =
                 hit.handle === "tp" || hit.handle === "sl" || hit.handle === "entry" || hit.obj.type === "hline"
                   ? "ns-resize"
-                  : hit.handle === "left" || hit.handle === "right"
+                  : hit.handle === "right"
                   ? "ew-resize"
                   : hit.handle === "move"
                   ? "move"
@@ -1126,7 +1196,6 @@
           }
         }
 
-        // Active drag of existing object/handle
         if (this._dragState && e.pointerId === this._activePointerId) {
           e.stopPropagation();
           e.preventDefault();
@@ -1139,7 +1208,6 @@
           return;
         }
 
-        // Active 2-point draft preview
         if (this._previewObj) {
           const metrics = this._getTimeMetrics();
           if (!metrics) return;
@@ -1160,27 +1228,21 @@
           this._dragState = null;
           this._activePointerId = null;
           this._setChartNavEnabled(true);
-          try {
-            el.releasePointerCapture(e.pointerId);
-          } catch (_) {}
+          try { el.releasePointerCapture(e.pointerId); } catch (_) {}
           this._onChange(this.getDrawings());
           this._onSelect(this.getSelected());
           this.redraw();
           return;
         }
 
-        // Finish drag-to-draw OR switch to wait-for-second-click
         if (this._previewObj && e.pointerId === this._activePointerId) {
           const pt = this._getLocalCoords(e);
           const moved = this._draftOriginPx
             ? Math.hypot(pt.x - this._draftOriginPx.x, pt.y - this._draftOriginPx.y)
             : 0;
-          try {
-            el.releasePointerCapture(e.pointerId);
-          } catch (_) {}
+          try { el.releasePointerCapture(e.pointerId); } catch (_) {}
 
           if (moved >= 12) {
-            // User dragged across chart -> commit right away (great on iPad touch!)
             const metrics = this._getTimeMetrics();
             if (metrics) {
               const utcSec = this._xToUtc(pt.x, metrics);
@@ -1197,7 +1259,6 @@
             this._setChartNavEnabled(true);
             this._commitNewDrawing(finished);
           } else {
-            // User clicked point 1 -> wait for click 2
             this._waitingSecondClick = true;
             this._activePointerId = null;
             this._setChartNavEnabled(true);
@@ -1214,7 +1275,6 @@
         this._activePointerId = null;
       };
 
-      // Double click on Text Note -> edit text
       const onDblClick = (e) => {
         if (this._activeTool !== "cursor") return;
         const pt = this._getLocalCoords(e);
@@ -1224,9 +1284,7 @@
           this.selectById(hit.obj.id);
           this._requestTextInput("Edit Catatan Teks", hit.obj.text, (newText) => {
             const clean = (newText || "").trim();
-            if (clean) {
-              this.updateSelected({ text: clean });
-            }
+            if (clean) this.updateSelected({ text: clean });
           });
         }
       };
@@ -1264,62 +1322,35 @@
           price: Math.round((snap.p1.price + dPrice) * 100) / 100,
         };
       } else if (obj.type === "trendline" || obj.type === "fib") {
-        if (ds.handle === "p1") {
-          obj.p1 = { utcSec, price };
-        } else if (ds.handle === "p2") {
-          obj.p2 = { utcSec, price };
-        } else {
-          obj.p1 = {
-            utcSec: snap.p1.utcSec + dUtc,
-            price: Math.round((snap.p1.price + dPrice) * 100) / 100,
-          };
-          obj.p2 = {
-            utcSec: snap.p2.utcSec + dUtc,
-            price: Math.round((snap.p2.price + dPrice) * 100) / 100,
-          };
+        if (ds.handle === "p1") obj.p1 = { utcSec, price };
+        else if (ds.handle === "p2") obj.p2 = { utcSec, price };
+        else {
+          obj.p1 = { utcSec: snap.p1.utcSec + dUtc, price: Math.round((snap.p1.price + dPrice) * 100) / 100 };
+          obj.p2 = { utcSec: snap.p2.utcSec + dUtc, price: Math.round((snap.p2.price + dPrice) * 100) / 100 };
         }
       } else if (obj.type === "rect") {
-        if (ds.handle === "p1") {
-          obj.p1 = { utcSec, price };
-        } else if (ds.handle === "p2") {
-          obj.p2 = { utcSec, price };
-        } else if (ds.handle === "p1x_p2y") {
-          obj.p1.utcSec = utcSec;
-          obj.p2.price = price;
-        } else if (ds.handle === "p2x_p1y") {
-          obj.p2.utcSec = utcSec;
-          obj.p1.price = price;
-        } else {
-          obj.p1 = {
-            utcSec: snap.p1.utcSec + dUtc,
-            price: Math.round((snap.p1.price + dPrice) * 100) / 100,
-          };
-          obj.p2 = {
-            utcSec: snap.p2.utcSec + dUtc,
-            price: Math.round((snap.p2.price + dPrice) * 100) / 100,
-          };
+        if (ds.handle === "p1") obj.p1 = { utcSec, price };
+        else if (ds.handle === "p2") obj.p2 = { utcSec, price };
+        else if (ds.handle === "p1x_p2y") { obj.p1.utcSec = utcSec; obj.p2.price = price; }
+        else if (ds.handle === "p2x_p1y") { obj.p2.utcSec = utcSec; obj.p1.price = price; }
+        else {
+          obj.p1 = { utcSec: snap.p1.utcSec + dUtc, price: Math.round((snap.p1.price + dPrice) * 100) / 100 };
+          obj.p2 = { utcSec: snap.p2.utcSec + dUtc, price: Math.round((snap.p2.price + dPrice) * 100) / 100 };
         }
       } else if (obj.type === "long_rr" || obj.type === "short_rr") {
         const isLong = obj.type === "long_rr";
         const minGap = 0.05;
         if (ds.handle === "tp") {
-          obj.tp = isLong
-            ? Math.max(obj.entry + minGap, price)
-            : Math.min(obj.entry - minGap, price);
+          obj.tp = isLong ? Math.max(obj.entry + minGap, price) : Math.min(obj.entry - minGap, price);
         } else if (ds.handle === "sl") {
-          obj.sl = isLong
-            ? Math.min(obj.entry - minGap, price)
-            : Math.max(obj.entry + minGap, price);
+          obj.sl = isLong ? Math.min(obj.entry - minGap, price) : Math.max(obj.entry + minGap, price);
         } else if (ds.handle === "entry") {
           obj.entry = isLong
             ? Math.max(obj.sl + minGap, Math.min(obj.tp - minGap, price))
             : Math.max(obj.tp + minGap, Math.min(obj.sl - minGap, price));
-        } else if (ds.handle === "left") {
-          obj.t1 = Math.min(obj.t2 - 60, utcSec);
         } else if (ds.handle === "right") {
           obj.t2 = Math.max(obj.t1 + 60, utcSec);
         } else {
-          // Move whole RR box
           obj.t1 = snap.t1 + dUtc;
           obj.t2 = snap.t2 + dUtc;
           obj.entry = Math.round((snap.entry + dPrice) * 100) / 100;
@@ -1329,7 +1360,7 @@
         obj.tp = Math.round(obj.tp * 100) / 100;
         obj.sl = Math.round(obj.sl * 100) / 100;
         obj.entry = Math.round(obj.entry * 100) / 100;
-        this._onSelect(obj); // Live-update popup R:R & Lot numbers!
+        this._onSelect(obj);
       }
 
       this.redraw();
@@ -1339,6 +1370,8 @@
   global.GoldDrawingManager = {
     DrawingManager,
     calcRRMetrics,
-    DEFAULT_FIB_LEVELS,
+    DEFAULT_FIB_TEMPLATE,
+    cloneFibTemplate,
+    normalizeFibLevels,
   };
 })(window);

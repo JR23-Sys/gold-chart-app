@@ -17,7 +17,7 @@
   <div class="app-shell">
     <!-- ==================== TOP HEADER BAR ==================== -->
     <header class="top-bar">
-      <!-- Left Group: Symbol, Timeframes, Chart Type, Session, Period, Replay -->
+      <!-- Left Group: Symbol, Timeframes, Chart Type, Session, Period, Indicators, Replay -->
       <div class="top-group">
         <div class="symbol-pill" title="Gold Spot (XAUUSD)">
           <span class="symbol-dot"></span>
@@ -80,6 +80,16 @@
           <span>Period</span>
         </button>
 
+        <!-- Built-in Indicators Menu Button (BB & MA/EMA) -->
+        <button id="btn-indicators" class="tool-btn" title="Indikator Bawaan: Bollinger Bands & Moving Average / EMA">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2.5 13.5c3-5 5.5-5 8-1.5s4.5 2 7-5.5" />
+            <path d="M2.5 9c3-3.5 5.5-3.5 8-1s4.5 1.5 7-4" opacity="0.45" stroke-dasharray="2 2" />
+          </svg>
+          <span>Indikator</span>
+          <span id="ind-count-badge" class="count-pill hidden">0</span>
+        </button>
+
         <!-- Bar Replay Panel Toggle -->
         <button id="btn-replay-toggle" class="tool-btn active" title="Tampilkan / Sembunyikan Bilah Bar Replay">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -116,7 +126,7 @@
             <path d="M4 5.5v9c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-9" />
             <path d="M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5" />
           </svg>
-          <span>Data Lokal</span>
+          <span><span class="btn-label-md">Data </span>Lokal</span>
         </button>
 
         <button id="btn-import-csv" class="tool-btn outline" title="Import file CSV secara manual (format standar atau ekspor MT5)">
@@ -139,7 +149,7 @@
 
         <!-- Save / Load JSON Layout Menu -->
         <div class="dropdown-anchor">
-          <button id="btn-layout-menu" class="tool-btn outline" title="Save / Load Layout & Gambar (.json)">
+          <button id="btn-layout-menu" class="tool-btn outline" title="Save / Load Layout, Gambar & Indikator (.json)">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 6.5a1.5 1.5 0 0 1 1.5-1.5h3.8l1.6 1.8h5.6A1.5 1.5 0 0 1 17 8.3v6.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5v-8z" />
             </svg>
@@ -180,10 +190,9 @@
 
     <!-- ==================== MAIN WORKSPACE ==================== -->
     <main class="workspace">
-      <!-- Slim Left Drawing Toolbar (Icons Only — Mouse & Touch Friendly) -->
+      <!-- Slim Left Drawing Toolbar -->
       <aside class="left-sidebar" aria-label="Toolbar Gambar & Risk-to-Reward">
         <div class="side-group">
-          <!-- Cursor / Select -->
           <button class="side-btn active" data-tool="cursor" data-tooltip="Cursor / Pilih & Geser" aria-label="Cursor">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
               <path d="M5 3.5l10 6.2-4.6 1.2-2.2 4.6L5 3.5z" />
@@ -192,7 +201,6 @@
 
           <div class="side-divider"></div>
 
-          <!-- Trendline -->
           <button class="side-btn" data-tool="trendline" data-tooltip="Trendline (Garis Tren)" aria-label="Trendline">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
               <line x1="4" y1="15.5" x2="16" y2="4.5" />
@@ -201,7 +209,6 @@
             </svg>
           </button>
 
-          <!-- Horizontal Line -->
           <button class="side-btn" data-tool="hline" data-tooltip="Horizontal Line (S/R)" aria-label="Horizontal Line">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
               <line x1="2.5" y1="10" x2="17.5" y2="10" />
@@ -209,7 +216,6 @@
             </svg>
           </button>
 
-          <!-- Rectangle / Supply-Demand Box -->
           <button class="side-btn" data-tool="rect" data-tooltip="Rectangle / Kotak Zona S&D" aria-label="Rectangle">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
               <rect x="3.5" y="5.5" width="13" height="9" rx="1" fill="currentColor" fill-opacity="0.14" />
@@ -218,8 +224,7 @@
             </svg>
           </button>
 
-          <!-- Fibonacci Retracement -->
-          <button class="side-btn" data-tool="fib" data-tooltip="Fibonacci Retracement" aria-label="Fibonacci Retracement">
+          <button class="side-btn" data-tool="fib" data-tooltip="Fibonacci Retracement (0–4.236)" aria-label="Fibonacci Retracement">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
               <line x1="3" y1="4.5" x2="17" y2="4.5" />
               <line x1="3" y1="8.2" x2="17" y2="8.2" stroke-dasharray="2.2 2" />
@@ -228,7 +233,6 @@
             </svg>
           </button>
 
-          <!-- Text Note -->
           <button class="side-btn" data-tool="text" data-tooltip="Text Note (Catatan Teks)" aria-label="Text Note">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
               <line x1="4.5" y1="5" x2="15.5" y2="5" />
@@ -239,8 +243,7 @@
 
           <div class="side-divider"></div>
 
-          <!-- Long Position (Buy RR) -->
-          <button class="side-btn long-tool" data-tool="long_rr" data-tooltip="Long Position (Buy RR + Lot)" aria-label="Long Position">
+          <button class="side-btn long-tool" data-tool="long_rr" data-tooltip="Long Position (Buy RR + Simulasi Lot)" aria-label="Long Position">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
               <rect x="3.5" y="3.5" width="13" height="7" fill="#089981" fill-opacity="0.28" stroke="#089981" />
               <rect x="3.5" y="10.5" width="13" height="6" fill="#f23645" fill-opacity="0.22" stroke="#f23645" />
@@ -248,8 +251,7 @@
             </svg>
           </button>
 
-          <!-- Short Position (Sell RR) -->
-          <button class="side-btn short-tool" data-tool="short_rr" data-tooltip="Short Position (Sell RR + Lot)" aria-label="Short Position">
+          <button class="side-btn short-tool" data-tool="short_rr" data-tooltip="Short Position (Sell RR + Simulasi Lot)" aria-label="Short Position">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
               <rect x="3.5" y="3.5" width="13" height="6" fill="#f23645" fill-opacity="0.22" stroke="#f23645" />
               <rect x="3.5" y="9.5" width="13" height="7" fill="#089981" fill-opacity="0.28" stroke="#089981" />
@@ -260,7 +262,6 @@
 
         <div class="side-group">
           <div class="side-divider"></div>
-          <!-- Delete Selected -->
           <button id="btn-delete-selected" class="side-btn danger" data-tooltip="Hapus Gambar Terpilih (Del)" disabled aria-label="Hapus Terpilih">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="4 6 16 6" />
@@ -269,7 +270,6 @@
             </svg>
           </button>
 
-          <!-- Clear All Drawings -->
           <button id="btn-clear-drawings" class="side-btn danger" data-tooltip="Hapus Semua Gambar" aria-label="Hapus Semua Gambar">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4.5 5.5l11 11" />
@@ -277,7 +277,6 @@
             </svg>
           </button>
 
-          <!-- Reset Zoom -->
           <button id="btn-reset-zoom" class="side-btn" data-tooltip="Reset Tampilan Grafik" aria-label="Reset Zoom">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 10a6 6 0 1 1 1.76 4.24" />
@@ -291,7 +290,7 @@
       <section id="chart-stage" class="chart-stage">
         <div id="chart-container"></div>
 
-        <!-- Floating OHLC + Session Legend -->
+        <!-- Floating OHLC + Session + Indicator Legend -->
         <div class="chart-legend">
           <div class="ohlc-row">
             <span id="legend-title" class="legend-title">XAUUSD · H1</span>
@@ -304,6 +303,7 @@
             <span class="sess-item"><i class="sess-swatch london"></i>London (07–16 UTC)</span>
             <span class="sess-item"><i class="sess-swatch ny"></i>New York (13–22 UTC)</span>
           </div>
+          <div id="indicator-legend" class="indicator-legend hidden"></div>
         </div>
 
         <!-- Floating Selected-Object Properties Popup -->
@@ -321,7 +321,7 @@
               <input id="sel-fib-labels" type="checkbox" checked />
               <span>Label</span>
             </label>
-            <button id="sel-fib-edit-levels" class="rp-btn" title="Ubah daftar level Fibonacci">Level</button>
+            <button id="sel-fib-edit-levels" class="rp-btn active" title="Buka checklist level Fibonacci (0 – 4.236)">Checklist Level</button>
           </div>
 
           <!-- Text Specific Controls -->
@@ -334,13 +334,29 @@
             </select>
           </div>
 
-          <!-- RR Position Specific Controls (Live Risk & Lot) -->
+          <!-- RR Position Simulation Controls (Lot Auto/Manual, Leverage, Equity, Risk — NO Buy/Sell execution buttons) -->
           <div id="sel-rr-controls" class="sel-group hidden">
-            <label class="sel-risk-wrap" title="Nominal risiko dalam USD untuk hitung Lot XAUUSD (100 oz)">
-              <span>Risiko $</span>
-              <input id="sel-rr-risk" class="sel-num-input" type="number" min="1" step="5" value="50" />
+            <button id="sel-rr-lot-auto" class="auto-lot-btn active" title="Klik untuk beralih antara Lot Otomatis (dari Risiko $) dan Lot Manual">Auto</button>
+            <label class="sel-risk-wrap" title="Ukuran Lot (ketik langsung untuk mode Manual, atau klik Auto untuk hitung dari Risiko $)">
+              <span>Lot</span>
+              <input id="sel-rr-lot" class="sel-num-input" style="width:54px;" type="number" min="0.01" step="0.01" value="0.10" />
             </label>
-            <span id="sel-rr-readout" class="sel-rr-readout">1:2.00 · 0.14 lot</span>
+            <label class="sel-risk-wrap" title="Leverage akun untuk menghitung Margin XAUUSD (100 oz)">
+              <span>Lev</span>
+              <select id="sel-rr-leverage" class="rp-select" aria-label="Leverage">
+                <option value="100">1:100</option>
+                <option value="500" selected>1:500</option>
+                <option value="1000">1:1000</option>
+              </select>
+            </label>
+            <label class="sel-risk-wrap" title="Modal / Equity ($) untuk menghitung % Profit & % Loss">
+              <span>Equity $</span>
+              <input id="sel-rr-equity" class="sel-num-input" style="width:66px;" type="number" min="10" step="100" value="1000" />
+            </label>
+            <label class="sel-risk-wrap" title="Nominal risiko ($) per trade (digunakan saat Lot = Auto)">
+              <span>Risiko $</span>
+              <input id="sel-rr-risk" class="sel-num-input" style="width:54px;" type="number" min="1" step="5" value="50" />
+            </label>
           </div>
 
           <div class="rp-divider"></div>
@@ -459,6 +475,97 @@
     </footer>
   </div>
 
+  <!-- ==================== INDICATORS POPOVER PANEL ==================== -->
+  <div id="indicators-backdrop" class="settings-backdrop"></div>
+  <div id="indicators-panel" class="indicators-panel" role="dialog" aria-label="Pengaturan Indikator">
+    <div class="settings-header">
+      <h3>Indikator Bawaan</h3>
+      <button id="btn-close-indicators" class="close-btn" aria-label="Tutup">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <line x1="5" y1="5" x2="15" y2="15" />
+          <line x1="15" y1="5" x2="5" y2="15" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="settings-body">
+      <!-- Bollinger Bands Card -->
+      <div class="ind-card">
+        <div class="ind-card-head">
+          <label class="ind-title-check">
+            <input id="ind-bb-enabled" type="checkbox" />
+            <span>Bollinger Bands (BB)</span>
+          </label>
+          <label class="sel-check" title="Tampilkan latar transparan tipis di antara garis Upper & Lower">
+            <input id="ind-bb-fill" type="checkbox" checked />
+            <span>Latar</span>
+          </label>
+        </div>
+
+        <div class="ind-grid-4">
+          <label class="ind-field">
+            <span>Period</span>
+            <input id="ind-bb-period" type="number" min="2" max="500" value="20" />
+          </label>
+          <label class="ind-field">
+            <span>Deviasi</span>
+            <input id="ind-bb-stddev" type="number" min="0.1" max="10" step="0.1" value="2.0" />
+          </label>
+          <label class="ind-field">
+            <span>Sumber</span>
+            <select id="ind-bb-source">
+              <option value="close">Close</option>
+              <option value="open">Open</option>
+              <option value="high">High</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
+          <label class="ind-field">
+            <span>Tebal</span>
+            <select id="ind-bb-width">
+              <option value="1">1 px</option>
+              <option value="1.5" selected>1.5 px</option>
+              <option value="2">2 px</option>
+              <option value="3">3 px</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="ind-color-strip">
+          <label class="ind-color-chip">
+            <span>Upper</span>
+            <input id="ind-bb-upper-color" type="color" value="#2962ff" />
+          </label>
+          <label class="ind-color-chip">
+            <span>Middle</span>
+            <input id="ind-bb-mid-color" type="color" value="#f59e0b" />
+          </label>
+          <label class="ind-color-chip">
+            <span>Lower</span>
+            <input id="ind-bb-lower-color" type="color" value="#2962ff" />
+          </label>
+        </div>
+      </div>
+
+      <!-- Moving Average / EMA Slots (MA 1, MA 2, MA 3) -->
+      <div class="ind-card">
+        <div class="ind-card-head">
+          <span style="font-size:12.5px; font-weight:700;">Moving Average / EMA</span>
+          <span class="hint-note">3 Slot Independen</span>
+        </div>
+
+        <div id="ind-ma-slots" style="display:flex; flex-direction:column; gap:8px;">
+          <!-- Rendered dynamically by app.js for MA 1, MA 2, MA 3 -->
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-footer">
+      <span class="hint-note">Real-time di M1–D1 &amp; Bar Replay</span>
+      <button id="btn-reset-indicators" class="tool-btn outline" style="height:26px; font-size:11.5px;">Reset Indikator</button>
+    </div>
+  </div>
+
   <!-- ==================== SETTINGS POPOVER ==================== -->
   <div id="settings-backdrop" class="settings-backdrop"></div>
   <div id="settings-panel" class="settings-panel" role="dialog" aria-label="Pengaturan Grafik">
@@ -539,12 +646,24 @@
         </div>
       </div>
 
-      <!-- Kalkulator Risiko & Lot XAUUSD -->
+      <!-- Kalkulator Risiko, Equity, Leverage & Kontrak -->
       <div class="setting-section">
-        <span class="section-label">Kalkulator Risiko &amp; Lot (RR Tool)</span>
+        <span class="section-label">Simulasi Risiko, Margin &amp; Lot (RR Tool)</span>
         <div class="setting-inline-grid">
           <label class="setting-field">
-            <span>Risiko / Trade ($ USD)</span>
+            <span>Equity / Modal ($)</span>
+            <input id="settings-equity" type="number" min="10" step="100" value="1000" />
+          </label>
+          <label class="setting-field">
+            <span>Leverage</span>
+            <select id="settings-leverage" style="height:28px; padding:0 8px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-subtle); font-weight:600;">
+              <option value="100">1:100</option>
+              <option value="500" selected>1:500</option>
+              <option value="1000">1:1000</option>
+            </select>
+          </label>
+          <label class="setting-field">
+            <span>Risiko / Trade ($)</span>
             <input id="settings-risk-usd" type="number" min="1" step="5" value="50" />
           </label>
           <label class="setting-field">
@@ -553,23 +672,20 @@
           </label>
         </div>
         <p class="hint-note">
-          Standar kontrak Gold Spot (XAUUSD) = <b>100 oz</b> ($1,00 gerak = $100 per 1.00 lot).
+          Kontrak standar XAUUSD = <b>100 oz</b>. Margin = (Harga × Lot × 100) / Leverage.
         </p>
       </div>
 
       <!-- Save / Load Layout JSON -->
       <div class="setting-section">
-        <span class="section-label">Layout &amp; Coretan (Sinkron Antar Perangkat)</span>
+        <span class="section-label">Layout, Indikator &amp; Coretan (JSON)</span>
         <div class="json-btn-grid">
           <button id="settings-save-json" class="tool-btn outline" style="justify-content:center;">Save JSON</button>
           <button id="settings-load-json" class="tool-btn outline" style="justify-content:center;">Load JSON</button>
         </div>
-        <p class="hint-note">
-          Ekspor seluruh gambar, kotak RR, teks &amp; pengaturan ke file <code>.json</code> untuk dipindahkan ke iPad / PC lain.
-        </p>
       </div>
 
-      <!-- Period Separator (MT5 Style) -->
+      <!-- Period Separator -->
       <div class="setting-section">
         <span class="section-label">Period Separator (Ala MT5)</span>
         <label class="check-row">
@@ -624,7 +740,51 @@
     </div>
   </div>
 
-  <!-- ==================== CUSTOM MODAL (TEXT / FIB / CONFIRM) ==================== -->
+  <!-- ==================== FIBONACCI CHECKLIST MODAL (0 – 4.236) ==================== -->
+  <div id="fib-modal-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Pengaturan Level Fibonacci">
+    <div class="fib-modal-card">
+      <div class="settings-header">
+        <h3>Checklist Level Fibonacci (0 – 4.236)</h3>
+        <button id="btn-close-fib-modal" class="close-btn" aria-label="Tutup">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <line x1="5" y1="5" x2="15" y2="15" />
+            <line x1="15" y1="5" x2="5" y2="15" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="fib-table-wrap">
+        <table class="fib-table">
+          <thead>
+            <tr>
+              <th>Garis</th>
+              <th>Level &amp; Persen</th>
+              <th>Label</th>
+              <th>Warna</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="fib-checklist-body"></tbody>
+        </table>
+      </div>
+
+      <div class="fib-modal-footer">
+        <div class="fib-footer-row">
+          <button id="btn-fib-add-level" class="tool-btn outline" style="height:26px; font-size:11.5px;">+ Tambah Level</button>
+          <button id="btn-fib-reset-levels" class="tool-btn outline" style="height:26px; font-size:11.5px;">Reset Default (0–4.236)</button>
+        </div>
+        <div class="fib-footer-row">
+          <label class="sel-check">
+            <input id="chk-fib-save-default" type="checkbox" checked />
+            <span>Simpan sebagai default Fib baru</span>
+          </label>
+          <button id="btn-fib-done" class="tool-btn primary" style="height:28px;">Selesai</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== CUSTOM MODAL (TEXT / CONFIRM) ==================== -->
   <div id="custom-modal-backdrop" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div id="modal-title" class="modal-header">Judul</div>
@@ -647,6 +807,7 @@
   <script src="./js/data-engine.js"></script>
   <script src="./js/session-primitive.js"></script>
   <script src="./js/period-separator-primitive.js"></script>
+  <script src="./js/indicators.js"></script>
   <script src="./js/drawing-manager.js"></script>
   <script src="./js/app.js"></script>
 </body>

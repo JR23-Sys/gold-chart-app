@@ -15,9 +15,14 @@ Aplikasi web charting ringan bergaya TradingView untuk latihan & analisis **Gold
   - **Period Separator**: garis putus-putus lembut (`M1–H1` per Hari, `H4` per Minggu, `D1` per Bulan), ikut terpotong rapi saat Bar Replay aktif.
 - **Mesin Bar Replay (`M1` – `D1`)**:
   - **Select Cut Point (✂)**, **Step Back (`←`)**, **Play / Pause (`Spasi`)**, **Step Forward (`→`)**, kecepatan **1x / 2x / 5x / 10x**, serta mode **Per Menit (M1)** (candle & sumbu tumbuh perlahan) dan **Per Candle Aktif**.
-- **Alat Drawing & Kotak Risk-to-Reward (Ramah Mouse & Layar Sentuh)**:
-  - **Cursor / Select**, **Trendline**, **Horizontal Line** (dengan label harga di sumbu kanan), **Rectangle / Zona S&D**, **Fibonacci Retracement** (level & label bisa dikustomisasi), **Text Note**, serta **Long Position (Buy RR)** & **Short Position (Sell RR)** dengan **Kalkulator Lot otomatis** (standar kontrak XAUUSD `100 oz`, risiko USD bisa diubah langsung di popup).
+- **Alat Drawing, Fibonacci Checklist & Kotak Simulasi RR (Ramah Mouse & Layar Sentuh)**:
+  - **Cursor / Select**, **Trendline**, **Horizontal Line** (dengan label harga di sumbu kanan), **Rectangle / Zona S&D**, **Text Note**.
+  - **Fibonacci Retracement (0 – 4.236 / 423.6%)**: panel popup checklist rapi untuk atur tampil/sembunyi garis, tampil/sembunyi label, edit angka level, dan warna tiap level.
+  - **Long Position (Buy RR)** & **Short Position (Sell RR)**: simulasi **Lot (Auto / Manual)**, **Leverage (`1:100`, `1:500`, `1:1000`)**, **Equity ($)**, **Margin ($)**, **R:R**, jarak SL/TP (USD & poin), serta estimasi **Profit / Loss dalam USD & % Equity**.
   - Semua gambar tetap menempel akurat pada koordinat waktu & harga saat berpindah timeframe (`M1–D1`) maupun saat Bar Replay.
+- **Indikator Bawaan (Real-Time di M1–D1 & Bar Replay)**:
+  - **Bollinger Bands (BB)**: atur Period (default `20`), Deviasi (`2.0`), sumber harga (`O/H/L/C`), warna & ketebalan Upper/Middle/Lower, serta latar transparan tipis.
+  - **Moving Average / EMA (3 Slot Independen)**: tipe `SMA` / `EMA` / `WMA`, Period bebas (`5`, `10`, `20`, `50`, `200`, dll.), sumber harga, warna, dan ketebalan garis.
 - **Auto-Save + Save / Load Layout JSON**:
   - Setiap gambar & pengaturan tersimpan otomatis ke `localStorage`.
   - Gunakan menu **JSON → Save JSON / Load JSON** untuk memindahkan analisis antar Surface Laptop Go, PC utama, dan iPad mini.
