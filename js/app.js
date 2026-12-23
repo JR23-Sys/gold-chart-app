@@ -642,7 +642,8 @@
         vertTouchDrag: false,
       },
       handleScale: {
-        axisPressedMouseMove: true,
+        axisPressedMouseMove: { time: true, price: true },
+        axisDoubleClickReset: { time: true, price: true },
         mouseWheel: true,
         pinch: true,
       },
@@ -743,6 +744,7 @@
 
     chart.subscribeCrosshairMove(handleCrosshairMove);
     chart.subscribeClick(handleChartClick);
+    initPriceScaleTouchHandler();
 
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver((entries) => {
@@ -784,6 +786,194 @@
     mainSeries.attachPrimitive(periodSeparatorPrimitive);
     mainSeries.attachPrimitive(indicatorManager.getBBFillPrimitive());
     mainSeries.attachPrimitive(drawingManager);
+  }
+
+  /* ========================================================================
+     iPad / Touch Right Price-Scale Vertical Drag & Double-Tap AutoScale
+     ======================================================================== */
+  function initPriceScaleTouchHandler() {
+    const el = dom.chartContainer;
+    if (!el || !chart) return;
+
+    const touchState = {
+      active: false,
+      touchId: null,
+      startX: 0,
+      startY: 0,
+      startCenter: 0,
+      startHalfSpan: 0,
+      hasMoved: false,
+      lastTapTime: 0,
+      lastTapX: 0,
+      lastTapY: 0,
+    };
+
+    function getRightAxisHitWidth() {
+      let w = 64;
+      try {
+        const psW = chart.priceScale("right").width();
+        if (Number.isFinite(psW) && psW > 0) w = psW + 10;
+      } catch (_) {}
+      return Math.max(70, Math.min(90, w));
+    }
+
+    function isInRightPriceAxis(clientX, clientY) {
+      const rect = el.getBoundingClientRect();
+      const localX = clientX - rect.left;
+      const localY = clientY - rect.top;
+      const hitW = getRightAxisHitWidth();
+      // Rightmost ~70-75px strip, excluding bottom 26px time axis
+      return (
+        localX >= rect.width - hitW &&
+        localX <= rect.width &&
+        localY >= 0 &&
+        localY <= rect.height - 26
+      );
+    }
+
+    function readCurrentPriceRange() {
+      const ps = chart.priceScale("right");
+      if (ps && typeof ps.getVisibleRange === "function") {
+        const r = ps.getVisibleRange();
+        if (r && Number.isFinite(r.from) && Number.isFinite(r.to) && r.to > r.from) {
+          return r;
+        }
+      }
+      if (mainSeries) {
+        const rect = el.getBoundingClientRect();
+        const pTop = mainSeries.coordinateToPrice(8);
+        const pBot = mainSeries.coordinateToPrice(Math.max(20, rect.height - 34));
+        if (Number.isFinite(pTop) && Number.isFinite(pBot) && pTop > pBot) {
+          return { from: pBot, to: pTop };
+        }
+      }
+      return null;
+    }
+
+    function resetPriceAutoScale() {
+      const ps = chart.priceScale("right");
+      if (!ps) return;
+      if (typeof ps.setAutoScale === "function") {
+        ps.setAutoScale(true);
+      }
+      ps.applyOptions({ autoScale: true });
+      if (drawingManager) drawingManager.redraw();
+      showToast("Skala harga: Auto-Scale aktif.");
+    }
+
+    function findTouchById(touchList, id) {
+      for (let i = 0; i < touchList.length; i++) {
+        if (touchList[i].identifier === id) return touchList[i];
+      }
+      return null;
+    }
+
+    el.addEventListener(
+      "touchstart",
+      (e) => {
+        // Yield immediately to native 2-finger pinch zoom or malformed events
+        if (!e.touches || e.touches.length !== 1) {
+          touchState.active = false;
+          touchState.touchId = null;
+          return;
+        }
+
+        const t = e.touches[0];
+        if (!isInRightPriceAxis(t.clientX, t.clientY)) return;
+
+        // Prevent Safari/Chrome iPad page bounce/scroll & horizontal chart pan
+        e.preventDefault();
+        e.stopPropagation();
+
+        const now = Date.now();
+        const isDoubleTap =
+          now - touchState.lastTapTime <= 450 &&
+          Math.hypot(t.clientX - touchState.lastTapX, t.clientY - touchState.lastTapY) <= 36;
+
+        if (isDoubleTap) {
+          touchState.lastTapTime = 0;
+          touchState.active = false;
+          touchState.touchId = null;
+          resetPriceAutoScale();
+          return;
+        }
+
+        const range = readCurrentPriceRange();
+        if (!range) return;
+
+        touchState.active = true;
+        touchState.touchId = t.identifier;
+        touchState.startX = t.clientX;
+        touchState.startY = t.clientY;
+        touchState.startCenter = (range.from + range.to) * 0.5;
+        touchState.startHalfSpan = Math.max(0.05, (range.to - range.from) * 0.5);
+        touchState.hasMoved = false;
+      },
+      { passive: false, capture: true }
+    );
+
+    el.addEventListener(
+      "touchmove",
+      (e) => {
+        if (!touchState.active) return;
+        if (!e.touches || e.touches.length !== 1) {
+          touchState.active = false;
+          touchState.touchId = null;
+          return;
+        }
+
+        const t = findTouchById(e.touches, touchState.touchId);
+        if (!t) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        const dy = t.clientY - touchState.startY;
+        if (Math.abs(dy) >= 4) {
+          touchState.hasMoved = true;
+        }
+
+        // Drag UP (dy < 0) -> widen price range (zoom out vertically / flatter candles)
+        // Drag DOWN (dy > 0) -> narrow price range (zoom in vertically / taller candles)
+        const scaleFactor = Math.exp(-dy * 0.0065);
+        const minHalf = Math.max(0.05, touchState.startHalfSpan * 0.05);
+        const maxHalf = touchState.startHalfSpan * 20;
+        const nextHalf = Math.max(minHalf, Math.min(maxHalf, touchState.startHalfSpan * scaleFactor));
+
+        const ps = chart.priceScale("right");
+        if (ps && typeof ps.setVisibleRange === "function") {
+          ps.setVisibleRange({
+            from: touchState.startCenter - nextHalf,
+            to: touchState.startCenter + nextHalf,
+          });
+        }
+        if (drawingManager) drawingManager.redraw();
+      },
+      { passive: false, capture: true }
+    );
+
+    const endTouch = (e) => {
+      if (!touchState.active || !e.changedTouches) return;
+      const ended = findTouchById(e.changedTouches, touchState.touchId);
+      if (!ended) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (!touchState.hasMoved) {
+        touchState.lastTapTime = Date.now();
+        touchState.lastTapX = ended.clientX;
+        touchState.lastTapY = ended.clientY;
+      } else {
+        touchState.lastTapTime = 0;
+      }
+
+      touchState.active = false;
+      touchState.touchId = null;
+    };
+
+    el.addEventListener("touchend", endTouch, { passive: false, capture: true });
+    el.addEventListener("touchcancel", endTouch, { passive: false, capture: true });
   }
 
   /* ========================================================================

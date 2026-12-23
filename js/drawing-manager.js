@@ -1003,7 +1003,12 @@
           ? { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false }
           : false,
         handleScale: enabled
-          ? { axisPressedMouseMove: true, mouseWheel: true, pinch: true }
+          ? {
+              axisPressedMouseMove: { time: true, price: true },
+              axisDoubleClickReset: { time: true, price: true },
+              mouseWheel: true,
+              pinch: true,
+            }
           : false,
       });
     }
@@ -1049,7 +1054,11 @@
         if (!ctx || ctx.isCutMode) return;
 
         const pt = this._getLocalCoords(e);
-        if (pt.x > pt.width - 62 || pt.y > pt.height - 26) return;
+        const priceAxisW =
+          this._chart && this._chart.priceScale
+            ? Math.max(72, (this._chart.priceScale("right").width() || 60) + 8)
+            : 72;
+        if (pt.x > pt.width - priceAxisW || pt.y > pt.height - 26) return;
 
         const metrics = this._getTimeMetrics();
         if (!metrics) return;
