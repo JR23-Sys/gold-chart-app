@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="GOLD Chart" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>GOLD CHART APP — XAUUSD Offline Charting</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-180.png" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ==================== TOP HEADER BAR ==================== -->
+    <header class="top-bar">
+      <!-- Left Group: Symbol, Timeframes, Chart Type, Session, Period, Replay -->
+      <div class="top-group">
+        <div class="symbol-pill" title="Gold Spot (XAUUSD)">
+          <span class="symbol-dot"></span>
+          <span id="symbol-name">XAUUSD</span>
+          <span id="source-badge" class="source-tag">Memuat</span>
+        </div>
+
+        <div class="v-divider"></div>
+
+        <!-- Timeframe Switcher (M1 - D1) -->
+        <div class="tf-group" role="group" aria-label="Timeframe">
+          <button class="tf-btn" data-tf="M1">M1</button>
+          <button class="tf-btn" data-tf="M5">M5</button>
+          <button class="tf-btn" data-tf="M15">M15</button>
+          <button class="tf-btn active" data-tf="H1">H1</button>
+          <button class="tf-btn" data-tf="H4">H4</button>
+          <button class="tf-btn" data-tf="D1">D1</button>
+        </div>
+
+        <div class="v-divider"></div>
+
+        <!-- Chart Type Toggle: Candlestick / Line -->
+        <div class="segmented" role="group" aria-label="Tipe Grafik">
+          <button id="btn-type-candle" class="seg-btn active" title="Candlestick Chart" aria-label="Candlestick Chart">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <line x1="6" y1="3" x2="6" y2="6" />
+              <rect x="4" y="6" width="4" height="7" rx="0.8" fill="currentColor" fill-opacity="0.2" />
+              <line x1="6" y1="13" x2="6" y2="17" />
+              <line x1="14" y1="4" x2="14" y2="8" />
+              <rect x="12" y="8" width="4" height="6" rx="0.8" fill="currentColor" />
+              <line x1="14" y1="14" x2="14" y2="17" />
+            </svg>
+          </button>
+          <button id="btn-type-line" class="seg-btn" title="Line Chart" aria-label="Line Chart">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="2.5 14 7 9.5 11.5 12 17.5 5.5" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="v-divider"></div>
+
+        <!-- Session Highlight Toggle -->
+        <button id="btn-session-toggle" class="tool-btn active" title="Penanda Sesi Asia, London & New York (aktif di M1–H1)">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="3.5" width="4" height="13" rx="1" fill="currentColor" fill-opacity="0.22" />
+            <rect x="8" y="3.5" width="4" height="13" rx="1" fill="currentColor" fill-opacity="0.4" />
+            <rect x="13.5" y="3.5" width="4" height="13" rx="1" fill="currentColor" fill-opacity="0.18" />
+          </svg>
+          <span>Sesi</span>
+        </button>
+
+        <!-- Period Separator Toggle (MT5 Style) -->
+        <button id="btn-period-toggle" class="tool-btn active" title="Period Separator ala MT5 (M1–H1: Hari, H4: Minggu, D1: Bulan)">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <line x1="6" y1="3" x2="6" y2="17" stroke-dasharray="2.5 2.5" />
+            <line x1="14" y1="3" x2="14" y2="17" stroke-dasharray="2.5 2.5" />
+            <polyline points="2.5 12 6 9 10 11 14 7.5 17.5 9.5" stroke-width="1.4" opacity="0.65" />
+          </svg>
+          <span>Period</span>
+        </button>
+
+        <!-- Bar Replay Panel Toggle -->
+        <button id="btn-replay-toggle" class="tool-btn active" title="Tampilkan / Sembunyikan Bilah Bar Replay">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9.5 6 5 10 9.5 14" />
+            <polyline points="15 6 10.5 10 15 14" />
+          </svg>
+          <span>Replay</span>
+        </button>
+      </div>
+
+      <!-- Right Group: Broker Offset, Data Buttons, Layout JSON, Settings -->
+      <div class="top-group">
+        <!-- Broker GMT Offset Selector -->
+        <div class="offset-wrap" title="Offset jam server broker agar pergantian candle H4 & D1 serta Period Separator cocok dengan MT5 XM">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="10" cy="10" r="7.5" />
+            <polyline points="10 5.5 10 10 13 11.8" />
+          </svg>
+          <select id="broker-offset-select" class="offset-select" aria-label="Offset Jam Server Broker">
+            <option value="xm_auto">XM Auto (GMT+2/+3)</option>
+            <option value="gmt+2">GMT+2</option>
+            <option value="gmt+3">GMT+3</option>
+            <option value="utc">UTC (GMT+0)</option>
+            <option value="wib">WIB (GMT+7)</option>
+          </select>
+        </div>
+
+        <div class="v-divider"></div>
+
+        <!-- Data Loading Controls -->
+        <button id="btn-load-local" class="tool-btn primary" title="Muat otomatis data M1 lokal (2Y di PC / 3M ringan di iPad)">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="10" cy="5.5" rx="6" ry="2.5" />
+            <path d="M4 5.5v9c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-9" />
+            <path d="M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5" />
+          </svg>
+          <span>Data Lokal</span>
+        </button>
+
+        <button id="btn-import-csv" class="tool-btn outline" title="Import file CSV secara manual (format standar atau ekspor MT5)">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 12.5V4" />
+            <polyline points="6.5 7.5 10 4 13.5 7.5" />
+            <path d="M3.5 13.5v2a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-2" />
+          </svg>
+          <span class="btn-label-lg">CSV</span>
+        </button>
+        <input id="csv-file-input" type="file" accept=".csv,.txt,text/csv,text/plain" hidden />
+
+        <button id="btn-load-sample" class="tool-btn outline" title="Load Data Sampel — simulasi Gold Spot M1 offline sebagai cadangan">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 14.5l4-4 3 3 6.5-7" />
+            <polyline points="13 6.5 16.5 6.5 16.5 10" />
+          </svg>
+          <span class="btn-label-lg">Sampel</span>
+        </button>
+
+        <!-- Save / Load JSON Layout Menu -->
+        <div class="dropdown-anchor">
+          <button id="btn-layout-menu" class="tool-btn outline" title="Save / Load Layout & Gambar (.json)">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 6.5a1.5 1.5 0 0 1 1.5-1.5h3.8l1.6 1.8h5.6A1.5 1.5 0 0 1 17 8.3v6.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5v-8z" />
+            </svg>
+            <span class="btn-label-lg">JSON</span>
+          </button>
+        </div>
+        <input id="json-file-input" type="file" accept=".json,application/json" hidden />
+
+        <!-- Settings Gear Button -->
+        <button id="btn-settings" class="tool-btn icon-only" title="Pengaturan Tampilan, Warna Candle, Risiko & Layout" aria-label="Pengaturan">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="10" cy="10" r="2.8" />
+            <path d="M16.2 12.3a1.3 1.3 0 0 0 .26 1.44l.05.05a1.55 1.55 0 1 1-2.2 2.2l-.05-.05a1.3 1.3 0 0 0-1.44-.26 1.3 1.3 0 0 0-.8 1.2v.14a1.55 1.55 0 1 1-3.1 0v-.07a1.3 1.3 0 0 0-.85-1.2 1.3 1.3 0 0 0-1.44.26l-.05.05a1.55 1.55 0 1 1-2.2-2.2l.05-.05a1.3 1.3 0 0 0 .26-1.44 1.3 1.3 0 0 0-1.2-.8h-.14a1.55 1.55 0 1 1 0-3.1h.07a1.3 1.3 0 0 0 1.2-.85 1.3 1.3 0 0 0-.26-1.44l-.05-.05a1.55 1.55 0 1 1 2.2-2.2l.05.05a1.3 1.3 0 0 0 1.44.26h.06a1.3 1.3 0 0 0 .74-1.2v-.14a1.55 1.55 0 1 1 3.1 0v.07a1.3 1.3 0 0 0 .8 1.2 1.3 1.3 0 0 0 1.44-.26l.05-.05a1.55 1.55 0 1 1 2.2 2.2l-.05.05a1.3 1.3 0 0 0-.26 1.44v.06a1.3 1.3 0 0 0 1.2.74h.14a1.55 1.55 0 1 1 0 3.1h-.07a1.3 1.3 0 0 0-1.2.8z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Layout JSON Dropdown Menu -->
+    <div id="layout-dropdown" class="dropdown-menu" role="menu">
+      <button id="menu-save-json" class="dropdown-item" role="menuitem">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 3.5v8.5" />
+          <polyline points="6.5 8.5 10 12 13.5 8.5" />
+          <path d="M3.5 13.5v2a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-2" />
+        </svg>
+        <span>Save JSON (.json)</span>
+      </button>
+      <button id="menu-load-json" class="dropdown-item" role="menuitem">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 12.5V4" />
+          <polyline points="6.5 7.5 10 4 13.5 7.5" />
+          <path d="M3.5 13.5v2a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-2" />
+        </svg>
+        <span>Load JSON (.json)</span>
+      </button>
+    </div>
+
+    <!-- ==================== MAIN WORKSPACE ==================== -->
+    <main class="workspace">
+      <!-- Slim Left Drawing Toolbar (Icons Only — Mouse & Touch Friendly) -->
+      <aside class="left-sidebar" aria-label="Toolbar Gambar & Risk-to-Reward">
+        <div class="side-group">
+          <!-- Cursor / Select -->
+          <button class="side-btn active" data-tool="cursor" data-tooltip="Cursor / Pilih & Geser" aria-label="Cursor">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 3.5l10 6.2-4.6 1.2-2.2 4.6L5 3.5z" />
+            </svg>
+          </button>
+
+          <div class="side-divider"></div>
+
+          <!-- Trendline -->
+          <button class="side-btn" data-tool="trendline" data-tooltip="Trendline (Garis Tren)" aria-label="Trendline">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <line x1="4" y1="15.5" x2="16" y2="4.5" />
+              <circle cx="4" cy="15.5" r="1.7" fill="var(--bg-surface)" />
+              <circle cx="16" cy="4.5" r="1.7" fill="var(--bg-surface)" />
+            </svg>
+          </button>
+
+          <!-- Horizontal Line -->
+          <button class="side-btn" data-tool="hline" data-tooltip="Horizontal Line (S/R)" aria-label="Horizontal Line">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <line x1="2.5" y1="10" x2="17.5" y2="10" />
+              <circle cx="10" cy="10" r="1.8" fill="var(--bg-surface)" />
+            </svg>
+          </button>
+
+          <!-- Rectangle / Supply-Demand Box -->
+          <button class="side-btn" data-tool="rect" data-tooltip="Rectangle / Kotak Zona S&D" aria-label="Rectangle">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+              <rect x="3.5" y="5.5" width="13" height="9" rx="1" fill="currentColor" fill-opacity="0.14" />
+              <circle cx="3.5" cy="5.5" r="1.4" fill="var(--bg-surface)" />
+              <circle cx="16.5" cy="14.5" r="1.4" fill="var(--bg-surface)" />
+            </svg>
+          </button>
+
+          <!-- Fibonacci Retracement -->
+          <button class="side-btn" data-tool="fib" data-tooltip="Fibonacci Retracement" aria-label="Fibonacci Retracement">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+              <line x1="3" y1="4.5" x2="17" y2="4.5" />
+              <line x1="3" y1="8.2" x2="17" y2="8.2" stroke-dasharray="2.2 2" />
+              <line x1="3" y1="11.8" x2="17" y2="11.8" stroke-dasharray="2.2 2" />
+              <line x1="3" y1="15.5" x2="17" y2="15.5" />
+            </svg>
+          </button>
+
+          <!-- Text Note -->
+          <button class="side-btn" data-tool="text" data-tooltip="Text Note (Catatan Teks)" aria-label="Text Note">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4.5" y1="5" x2="15.5" y2="5" />
+              <line x1="10" y1="5" x2="10" y2="15.5" />
+              <line x1="7.5" y1="15.5" x2="12.5" y2="15.5" />
+            </svg>
+          </button>
+
+          <div class="side-divider"></div>
+
+          <!-- Long Position (Buy RR) -->
+          <button class="side-btn long-tool" data-tool="long_rr" data-tooltip="Long Position (Buy RR + Lot)" aria-label="Long Position">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+              <rect x="3.5" y="3.5" width="13" height="7" fill="#089981" fill-opacity="0.28" stroke="#089981" />
+              <rect x="3.5" y="10.5" width="13" height="6" fill="#f23645" fill-opacity="0.22" stroke="#f23645" />
+              <polyline points="7.5 8 10 5.5 12.5 8" stroke="#089981" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+
+          <!-- Short Position (Sell RR) -->
+          <button class="side-btn short-tool" data-tool="short_rr" data-tooltip="Short Position (Sell RR + Lot)" aria-label="Short Position">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+              <rect x="3.5" y="3.5" width="13" height="6" fill="#f23645" fill-opacity="0.22" stroke="#f23645" />
+              <rect x="3.5" y="9.5" width="13" height="7" fill="#089981" fill-opacity="0.28" stroke="#089981" />
+              <polyline points="7.5 12 10 14.5 12.5 12" stroke="#f23645" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="side-group">
+          <div class="side-divider"></div>
+          <!-- Delete Selected -->
+          <button id="btn-delete-selected" class="side-btn danger" data-tooltip="Hapus Gambar Terpilih (Del)" disabled aria-label="Hapus Terpilih">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 6 16 6" />
+              <path d="M8 6V4.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V6" />
+              <path d="M5.5 6l.8 10a1.2 1.2 0 0 0 1.2 1h5a1.2 1.2 0 0 0 1.2-1l.8-10" />
+            </svg>
+          </button>
+
+          <!-- Clear All Drawings -->
+          <button id="btn-clear-drawings" class="side-btn danger" data-tooltip="Hapus Semua Gambar" aria-label="Hapus Semua Gambar">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4.5 5.5l11 11" />
+              <path d="M15.5 5.5l-11 11" />
+            </svg>
+          </button>
+
+          <!-- Reset Zoom -->
+          <button id="btn-reset-zoom" class="side-btn" data-tooltip="Reset Tampilan Grafik" aria-label="Reset Zoom">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 10a6 6 0 1 1 1.76 4.24" />
+              <polyline points="4 14.5 4 10 8.5 10" />
+            </svg>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Chart Stage -->
+      <section id="chart-stage" class="chart-stage">
+        <div id="chart-container"></div>
+
+        <!-- Floating OHLC + Session Legend -->
+        <div class="chart-legend">
+          <div class="ohlc-row">
+            <span id="legend-title" class="legend-title">XAUUSD · H1</span>
+            <div id="legend-ohlc" class="legend-ohlc"></div>
+            <span id="legend-change" class="legend-change"></span>
+            <span id="legend-session-tag" style="font-size:11px; color:var(--text-muted); font-weight:600;"></span>
+          </div>
+          <div id="session-legend" class="session-legend">
+            <span class="sess-item"><i class="sess-swatch asia"></i>Asia (00–09 UTC)</span>
+            <span class="sess-item"><i class="sess-swatch london"></i>London (07–16 UTC)</span>
+            <span class="sess-item"><i class="sess-swatch ny"></i>New York (13–22 UTC)</span>
+          </div>
+        </div>
+
+        <!-- Floating Selected-Object Properties Popup -->
+        <div id="selection-bar" class="selection-bar hidden" role="toolbar" aria-label="Opsi Objek Terpilih">
+          <span id="sel-type-label" class="sel-tag">Objek</span>
+
+          <!-- Color Picker -->
+          <div class="sel-group" title="Ganti warna objek">
+            <input id="sel-color-input" type="color" value="#2962ff" aria-label="Warna Objek" />
+          </div>
+
+          <!-- Fibonacci Specific Controls -->
+          <div id="sel-fib-controls" class="sel-group hidden">
+            <label class="sel-check">
+              <input id="sel-fib-labels" type="checkbox" checked />
+              <span>Label</span>
+            </label>
+            <button id="sel-fib-edit-levels" class="rp-btn" title="Ubah daftar level Fibonacci">Level</button>
+          </div>
+
+          <!-- Text Specific Controls -->
+          <div id="sel-text-controls" class="sel-group hidden">
+            <button id="sel-text-edit" class="rp-btn">Edit Teks</button>
+            <select id="sel-text-size" class="rp-select" aria-label="Ukuran Teks">
+              <option value="11">Kecil</option>
+              <option value="13" selected>Sedang</option>
+              <option value="16">Besar</option>
+            </select>
+          </div>
+
+          <!-- RR Position Specific Controls (Live Risk & Lot) -->
+          <div id="sel-rr-controls" class="sel-group hidden">
+            <label class="sel-risk-wrap" title="Nominal risiko dalam USD untuk hitung Lot XAUUSD (100 oz)">
+              <span>Risiko $</span>
+              <input id="sel-rr-risk" class="sel-num-input" type="number" min="1" step="5" value="50" />
+            </label>
+            <span id="sel-rr-readout" class="sel-rr-readout">1:2.00 · 0.14 lot</span>
+          </div>
+
+          <div class="rp-divider"></div>
+
+          <button id="sel-btn-delete" class="rp-btn exit-btn" title="Hapus objek terpilih (Del)">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 6 16 6" />
+              <path d="M5.5 6l.8 10a1.2 1.2 0 0 0 1.2 1h5a1.2 1.2 0 0 0 1.2-1l.8-10" />
+            </svg>
+            <span>Hapus</span>
+          </button>
+        </div>
+
+        <!-- Cut-Point Selection Prompt Banner -->
+        <div id="cut-banner" class="cut-banner hidden">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="6" cy="6" r="2.2" />
+            <circle cx="6" cy="14" r="2.2" />
+            <line x1="16" y1="5" x2="7.7" y2="12.5" />
+            <line x1="16" y1="15" x2="7.7" y2="7.5" />
+          </svg>
+          <span>Klik sembarang candle di grafik untuk memotong waktu (Bar Replay)</span>
+          <button id="btn-cancel-cut" class="cut-banner-cancel">Batal (Esc)</button>
+        </div>
+
+        <!-- Slim Floating Bar Replay Control Bar -->
+        <div id="replay-bar" class="replay-bar" role="toolbar" aria-label="Kontrol Bar Replay">
+          <span class="replay-badge" id="replay-badge">
+            <i class="replay-dot"></i>
+            <span id="replay-badge-text">REPLAY</span>
+          </span>
+
+          <button id="btn-replay-cut" class="rp-btn" title="Select Cut Point — klik candle mana saja untuk memotong waktu">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="6" cy="6" r="2.2" />
+              <circle cx="6" cy="14" r="2.2" />
+              <line x1="16" y1="5" x2="7.7" y2="12.5" />
+              <line x1="16" y1="15" x2="7.7" y2="7.5" />
+            </svg>
+            <span>Select Cut Point</span>
+          </button>
+
+          <div class="rp-divider"></div>
+
+          <button id="btn-replay-back" class="rp-btn icon-only" title="Step Back — mundur 1 langkah (Panah Kiri)" disabled aria-label="Step Back">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="5" y1="5" x2="5" y2="15" />
+              <polygon points="15 5 8 10 15 15 15 5" fill="currentColor" />
+            </svg>
+          </button>
+
+          <button id="btn-replay-play" class="rp-btn play-btn" title="Play / Pause (Spasi)" disabled aria-label="Play / Pause">
+            <svg id="icon-replay-play" viewBox="0 0 20 20" fill="currentColor">
+              <polygon points="6.5 4.5 16 10 6.5 15.5" />
+            </svg>
+            <svg id="icon-replay-pause" viewBox="0 0 20 20" fill="currentColor" style="display:none;">
+              <rect x="5.5" y="4.5" width="3.2" height="11" rx="0.8" />
+              <rect x="11.3" y="4.5" width="3.2" height="11" rx="0.8" />
+            </svg>
+          </button>
+
+          <button id="btn-replay-next" class="rp-btn icon-only" title="Step Forward — maju 1 langkah (Panah Kanan)" disabled aria-label="Step Forward">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="5 5 12 10 5 15 5 5" fill="currentColor" />
+              <line x1="15" y1="5" x2="15" y2="15" />
+            </svg>
+          </button>
+
+          <div class="rp-divider"></div>
+
+          <select id="replay-speed-select" class="rp-select" title="Kecepatan putar Bar Replay" aria-label="Kecepatan Replay">
+            <option value="1">1x</option>
+            <option value="2" selected>2x</option>
+            <option value="5">5x</option>
+            <option value="10">10x</option>
+          </select>
+
+          <select id="replay-mode-select" class="rp-select" title="Mode langkah: Per Menit (candle tumbuh perlahan) atau Per Candle Aktif" aria-label="Mode Langkah Replay">
+            <option value="m1">Per Menit (M1)</option>
+            <option value="tf">Per Candle Aktif</option>
+          </select>
+
+          <span id="replay-time-label" class="rp-time" title="Waktu candle M1 aktif pada Bar Replay">--</span>
+
+          <div class="rp-divider"></div>
+
+          <button id="btn-replay-exit" class="rp-btn exit-btn" title="Keluar dari Bar Replay dan tampilkan semua data historis" disabled>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <line x1="5.5" y1="5.5" x2="14.5" y2="14.5" />
+              <line x1="14.5" y1="5.5" x2="5.5" y2="14.5" />
+            </svg>
+            <span>Exit Replay</span>
+          </button>
+        </div>
+
+        <!-- Loading Indicator -->
+        <div id="loading-overlay" class="loading-overlay hidden">
+          <div class="spinner"></div>
+          <div id="loading-text" class="loading-text">Memuat data grafik...</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== ULTRA-THIN STATUS BAR ==================== -->
+    <footer class="status-bar">
+      <div class="status-left">
+        <span><i class="status-dot"></i><span id="status-range">Memuat...</span></span>
+        <span>|</span>
+        <span id="status-counts">-</span>
+      </div>
+      <div class="status-right">
+        <span id="status-offset">Server: XM GMT+2/+3</span>
+        <span>|</span>
+        <button id="btn-go-latest" class="status-link" title="Lompat ke candle paling akhir">Terbaru &rarr;</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ==================== SETTINGS POPOVER ==================== -->
+  <div id="settings-backdrop" class="settings-backdrop"></div>
+  <div id="settings-panel" class="settings-panel" role="dialog" aria-label="Pengaturan Grafik">
+    <div class="settings-header">
+      <h3>Pengaturan Tampilan</h3>
+      <button id="btn-close-settings" class="close-btn" aria-label="Tutup">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <line x1="5" y1="5" x2="15" y2="15" />
+          <line x1="15" y1="5" x2="5" y2="15" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="settings-body">
+      <!-- Tema Latar -->
+      <div class="setting-section">
+        <span class="section-label">Tema Latar</span>
+        <div class="theme-grid">
+          <button class="theme-card active" data-theme-choice="light">
+            <span class="theme-dot light"></span>
+            <span>Putih Bersih</span>
+          </button>
+          <button class="theme-card" data-theme-choice="dark">
+            <span class="theme-dot dark"></span>
+            <span>Gelap</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Warna Candle & Sumbu -->
+      <div class="setting-section">
+        <span class="section-label">Warna Candle &amp; Sumbu</span>
+
+        <div class="color-row">
+          <span>Candle Naik (Bullish)</span>
+          <div class="color-controls">
+            <span id="hex-up" class="color-hex">#089981</span>
+            <input id="color-up" type="color" value="#089981" />
+          </div>
+        </div>
+
+        <div class="color-row">
+          <span>Sumbu Naik (Bull Wick)</span>
+          <div class="color-controls">
+            <span id="hex-wick-up" class="color-hex">#089981</span>
+            <input id="color-wick-up" type="color" value="#089981" />
+          </div>
+        </div>
+
+        <div class="color-row">
+          <span>Candle Turun (Bearish)</span>
+          <div class="color-controls">
+            <span id="hex-down" class="color-hex">#F23645</span>
+            <input id="color-down" type="color" value="#f23645" />
+          </div>
+        </div>
+
+        <div class="color-row">
+          <span>Sumbu Turun (Bear Wick)</span>
+          <div class="color-controls">
+            <span id="hex-wick-down" class="color-hex">#F23645</span>
+            <input id="color-wick-down" type="color" value="#f23645" />
+          </div>
+        </div>
+
+        <div class="color-row">
+          <span>Garis Line Chart</span>
+          <div class="color-controls">
+            <span id="hex-line" class="color-hex">#2962FF</span>
+            <input id="color-line" type="color" value="#2962ff" />
+          </div>
+        </div>
+
+        <div class="preset-row">
+          <button class="preset-btn" data-preset="tradingview">TradingView</button>
+          <button class="preset-btn" data-preset="monochrome">Monokrom</button>
+          <button class="preset-btn" data-preset="classic_mt5">Gold Pro</button>
+        </div>
+      </div>
+
+      <!-- Kalkulator Risiko & Lot XAUUSD -->
+      <div class="setting-section">
+        <span class="section-label">Kalkulator Risiko &amp; Lot (RR Tool)</span>
+        <div class="setting-inline-grid">
+          <label class="setting-field">
+            <span>Risiko / Trade ($ USD)</span>
+            <input id="settings-risk-usd" type="number" min="1" step="5" value="50" />
+          </label>
+          <label class="setting-field">
+            <span>Kontrak XAUUSD (oz)</span>
+            <input id="settings-contract-size" type="number" min="1" step="10" value="100" />
+          </label>
+        </div>
+        <p class="hint-note">
+          Standar kontrak Gold Spot (XAUUSD) = <b>100 oz</b> ($1,00 gerak = $100 per 1.00 lot).
+        </p>
+      </div>
+
+      <!-- Save / Load Layout JSON -->
+      <div class="setting-section">
+        <span class="section-label">Layout &amp; Coretan (Sinkron Antar Perangkat)</span>
+        <div class="json-btn-grid">
+          <button id="settings-save-json" class="tool-btn outline" style="justify-content:center;">Save JSON</button>
+          <button id="settings-load-json" class="tool-btn outline" style="justify-content:center;">Load JSON</button>
+        </div>
+        <p class="hint-note">
+          Ekspor seluruh gambar, kotak RR, teks &amp; pengaturan ke file <code>.json</code> untuk dipindahkan ke iPad / PC lain.
+        </p>
+      </div>
+
+      <!-- Period Separator (MT5 Style) -->
+      <div class="setting-section">
+        <span class="section-label">Period Separator (Ala MT5)</span>
+        <label class="check-row">
+          <span>Tampilkan Garis Pemisah Periode</span>
+          <input id="chk-period-separator" type="checkbox" checked />
+        </label>
+        <p class="hint-note">
+          Otomatis: <b>M1–H1</b> per Hari baru, <b>H4</b> per Minggu baru, <b>D1</b> per Bulan baru.
+        </p>
+      </div>
+
+      <!-- Pengaturan Sesi Pasar -->
+      <div class="setting-section">
+        <span class="section-label">Penanda Sesi Pasar (M1–H1)</span>
+
+        <label class="check-row">
+          <span class="check-left"><i class="sess-swatch asia"></i>Sesi Asia (00:00–09:00 UTC)</span>
+          <input id="chk-sess-asia" type="checkbox" checked />
+        </label>
+        <label class="check-row">
+          <span class="check-left"><i class="sess-swatch london"></i>Sesi London (07:00–16:00 UTC)</span>
+          <input id="chk-sess-london" type="checkbox" checked />
+        </label>
+        <label class="check-row">
+          <span class="check-left"><i class="sess-swatch ny"></i>Sesi New York (13:00–22:00 UTC)</span>
+          <input id="chk-sess-ny" type="checkbox" checked />
+        </label>
+
+        <div class="range-row">
+          <span>Transparansi</span>
+          <input id="range-sess-opacity" type="range" min="4" max="20" step="1" value="9" />
+          <span id="val-sess-opacity" style="min-width: 30px; text-align: right; font-weight: 600;">9%</span>
+        </div>
+      </div>
+
+      <!-- Broker Offset -->
+      <div class="setting-section">
+        <span class="section-label">Jam Server Broker (Candle H4 &amp; D1)</span>
+        <select id="settings-offset-select" class="offset-select" style="width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-subtle);">
+          <option value="xm_auto">XM Auto (GMT+2 Musim Dingin / GMT+3 DST)</option>
+          <option value="gmt+2">Tetap GMT+2</option>
+          <option value="gmt+3">Tetap GMT+3</option>
+          <option value="utc">UTC (GMT+0)</option>
+          <option value="wib">WIB Jakarta (GMT+7)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="settings-footer">
+      <span class="hint-note">Auto-save aktif</span>
+      <button id="btn-reset-settings" class="tool-btn outline" style="height: 26px; font-size: 11.5px;">Reset Default</button>
+    </div>
+  </div>
+
+  <!-- ==================== CUSTOM MODAL (TEXT / FIB / CONFIRM) ==================== -->
+  <div id="custom-modal-backdrop" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div id="modal-title" class="modal-header">Judul</div>
+      <div class="modal-body">
+        <p id="modal-desc" class="modal-desc"></p>
+        <input id="modal-input" class="modal-input" type="text" autocomplete="off" />
+      </div>
+      <div class="modal-actions">
+        <button id="modal-btn-cancel" class="tool-btn outline">Batal</button>
+        <button id="modal-btn-ok" class="tool-btn primary">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Local Offline Scripts (100% Relative Paths, Zero CDN) -->
+  <script src="./lib/lightweight-charts.standalone.production.js"></script>
+  <script src="./js/data-engine.js"></script>
+  <script src="./js/session-primitive.js"></script>
+  <script src="./js/period-separator-primitive.js"></script>
+  <script src="./js/drawing-manager.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

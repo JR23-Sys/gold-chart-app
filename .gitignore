@@ -1,0 +1,16 @@
+# Heavy local 2-year dataset (stays local on desktop for fast offline use)
+data/XAUUSD_M1_2Y.csv
+data/XAUUSD_M1_2Y.js
+
+# Local MT5 Python automation & desktop batch files
+scripts/
+*.bat
+
+# OS & temporary files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.log
+*.bak
+__pycache__/

@@ -1,0 +1,30 @@
+{
+  "name": "GOLD CHART APP — XAUUSD Charting",
+  "short_name": "GOLD Chart",
+  "description": "Aplikasi charting lokal Gold Spot (XAUUSD) bergaya TradingView dengan Bar Replay, Period Separator, Drawing Tools & Kalkulator Risk-to-Reward.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
