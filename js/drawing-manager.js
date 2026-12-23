@@ -509,63 +509,69 @@
         ctx.lineTo((lx + wCss) * hpr, Math.round(yEntry * vpr) + 0.5);
         ctx.stroke();
 
-        // Full Live Simulation Metrics (R:R, pts, Lot, Margin, Profit/Loss $ & % Equity)
-        const stats = calcRRMetrics(
-          obj,
-          m._riskUsd,
-          m._contractSize,
-          m._leverage,
-          m._equity
-        );
-        const isLong = obj.type === "long_rr";
-        const dirLabel = isLong ? "BUY" : "SELL";
+        // Only render full RR text labels when selected, being dragged, or "Selalu Tampilkan Label" is checked
+        const isDraggingThis = Boolean(m._dragState && m._dragState.objId === obj.id);
+        const shouldShowLabels = isSel || isDraggingThis || Boolean(obj.alwaysShowLabels);
 
-        // Gutter of 13px from left border so left-edge handles NEVER touch text!
-        const labelX = Math.max(14, Math.min(cssW - 260, lx + 13));
+        if (shouldShowLabels) {
+          // Full Live Simulation Metrics (R:R, pts, Lot, Margin, Profit/Loss $ & % Equity)
+          const stats = calcRRMetrics(
+            obj,
+            m._riskUsd,
+            m._contractSize,
+            m._leverage,
+            m._equity
+          );
+          const isLong = obj.type === "long_rr";
+          const dirLabel = isLong ? "BUY" : "SELL";
 
-        // TP Info Pill (outside TP border)
-        const tpSign = isLong ? "+" : "-";
-        const tpText = `TP ${obj.tp.toFixed(2)} (${tpSign}${stats.tpDist.toFixed(2)} / ${stats.tpPts} pts) · +$${stats.profitUsd.toFixed(2)} (+${stats.profitPct.toFixed(1)}%)`;
-        this._drawPill(
-          ctx,
-          tpText,
-          labelX,
-          yTp + (yTp < yEntry ? -12 : 12),
-          hexToRgba(tpCol, 0.93),
-          "#ffffff",
-          hpr,
-          vpr,
-          false
-        );
+          // Gutter of 13px from left border so left-edge handles NEVER touch text!
+          const labelX = Math.max(14, Math.min(cssW - 260, lx + 13));
 
-        // SL Info Pill (outside SL border)
-        const slSign = isLong ? "-" : "+";
-        const slText = `SL ${obj.sl.toFixed(2)} (${slSign}${stats.slDist.toFixed(2)} / ${stats.slPts} pts) · -$${stats.lossUsd.toFixed(2)} (-${stats.lossPct.toFixed(1)}%)`;
-        this._drawPill(
-          ctx,
-          slText,
-          labelX,
-          ySl + (ySl > yEntry ? 12 : -12),
-          hexToRgba(slCol, 0.93),
-          "#ffffff",
-          hpr,
-          vpr,
-          false
-        );
+          // TP Info Pill (outside TP border)
+          const tpSign = isLong ? "+" : "-";
+          const tpText = `TP ${obj.tp.toFixed(2)} (${tpSign}${stats.tpDist.toFixed(2)} / ${stats.tpPts} pts) · +$${stats.profitUsd.toFixed(2)} (+${stats.profitPct.toFixed(1)}%)`;
+          this._drawPill(
+            ctx,
+            tpText,
+            labelX,
+            yTp + (yTp < yEntry ? -12 : 12),
+            hexToRgba(tpCol, 0.93),
+            "#ffffff",
+            hpr,
+            vpr,
+            false
+          );
 
-        // Entry Summary Banner — positioned cleanly with 13px left gutter from Entry handle
-        const centerText = `${dirLabel}  R:R 1:${stats.rr.toFixed(2)}  |  ${stats.lot.toFixed(2)} lot  |  Margin $${stats.margin.toFixed(2)}`;
-        this._drawPill(
-          ctx,
-          centerText,
-          labelX,
-          yEntry,
-          isDark ? "rgba(30, 34, 45, 0.95)" : "rgba(19, 23, 34, 0.92)",
-          "#ffffff",
-          hpr,
-          vpr,
-          false
-        );
+          // SL Info Pill (outside SL border)
+          const slSign = isLong ? "-" : "+";
+          const slText = `SL ${obj.sl.toFixed(2)} (${slSign}${stats.slDist.toFixed(2)} / ${stats.slPts} pts) · -$${stats.lossUsd.toFixed(2)} (-${stats.lossPct.toFixed(1)}%)`;
+          this._drawPill(
+            ctx,
+            slText,
+            labelX,
+            ySl + (ySl > yEntry ? 12 : -12),
+            hexToRgba(slCol, 0.93),
+            "#ffffff",
+            hpr,
+            vpr,
+            false
+          );
+
+          // Entry Summary Banner — positioned cleanly with 13px left gutter from Entry handle
+          const centerText = `${dirLabel}  R:R 1:${stats.rr.toFixed(2)}  |  ${stats.lot.toFixed(2)} lot  |  Margin $${stats.margin.toFixed(2)}`;
+          this._drawPill(
+            ctx,
+            centerText,
+            labelX,
+            yEntry,
+            isDark ? "rgba(30, 34, 45, 0.95)" : "rgba(19, 23, 34, 0.92)",
+            "#ffffff",
+            hpr,
+            vpr,
+            false
+          );
+        }
 
         ctx.restore();
 
@@ -1112,6 +1118,7 @@
             manualLot: 0.1,
             leverage: this._leverage,
             equity: this._equity,
+            alwaysShowLabels: false,
           });
           return;
         }

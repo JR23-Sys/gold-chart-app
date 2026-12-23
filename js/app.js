@@ -262,6 +262,7 @@
     dom.selRrLeverage = document.getElementById("sel-rr-leverage");
     dom.selRrEquity = document.getElementById("sel-rr-equity");
     dom.selRrRisk = document.getElementById("sel-rr-risk");
+    dom.selRrAlwaysLabels = document.getElementById("sel-rr-always-labels");
     dom.selBtnDelete = document.getElementById("sel-btn-delete");
 
     // Fibonacci Checklist Modal
@@ -840,6 +841,7 @@
       if (document.activeElement !== dom.selRrRisk) {
         dom.selRrRisk.value = String(settings.riskUsd);
       }
+      dom.selRrAlwaysLabels.checked = Boolean(obj.alwaysShowLabels);
     }
   }
 
@@ -1894,6 +1896,12 @@
         if (drawingManager) {
           drawingManager.updateSelected({ lotMode: "auto" });
         }
+      }
+    });
+
+    dom.selRrAlwaysLabels.addEventListener("change", () => {
+      if (drawingManager) {
+        drawingManager.updateSelected({ alwaysShowLabels: dom.selRrAlwaysLabels.checked });
       }
     });
 
