@@ -37,6 +37,12 @@
       fibTemplate: GoldDrawingManager.cloneFibTemplate(
         GoldDrawingManager.DEFAULT_FIB_TEMPLATE
       ),
+      drawingLineWidths: {
+        trendline: 2,
+        hline: 2,
+        rect: 1,
+        fib: 1,
+      },
       indicators: GoldIndicators.normalizeConfig(null),
       colors: {
         upColor: "#089981",
@@ -131,6 +137,10 @@
         Array.isArray(parsed.fibTemplate) && parsed.fibTemplate.length > 0
           ? GoldDrawingManager.cloneFibTemplate(parsed.fibTemplate)
           : def.fibTemplate,
+      drawingLineWidths: {
+        ...def.drawingLineWidths,
+        ...(parsed.drawingLineWidths || {}),
+      },
       indicators: GoldIndicators.normalizeConfig(parsed.indicators),
     };
   }
@@ -317,6 +327,8 @@
     dom.selectionBar = document.getElementById("selection-bar");
     dom.selTypeLabel = document.getElementById("sel-type-label");
     dom.selColorInput = document.getElementById("sel-color-input");
+    dom.selWidthControls = document.getElementById("sel-width-controls");
+    dom.selLineWidth = document.getElementById("sel-line-width");
     dom.selFibControls = document.getElementById("sel-fib-controls");
     dom.selFibLabels = document.getElementById("sel-fib-labels");
     dom.selFibEditLevels = document.getElementById("sel-fib-edit-levels");
@@ -808,6 +820,7 @@
       leverage: settings.leverage,
       equity: settings.equity,
       fibTemplate: settings.fibTemplate,
+      lineWidths: settings.drawingLineWidths,
       getContext: () => ({
         activeResampled,
         timeframe: settings.timeframe,
@@ -1096,6 +1109,18 @@
     dom.selectionBar.classList.remove("hidden");
     dom.selTypeLabel.textContent = TOOL_LABELS[obj.type] || "Objek";
     dom.selColorInput.value = obj.color || "#2962ff";
+
+    const supportsWidth =
+      obj.type === "trendline" ||
+      obj.type === "hline" ||
+      obj.type === "rect" ||
+      obj.type === "fib";
+    dom.selWidthControls.classList.toggle("hidden", !supportsWidth);
+    if (supportsWidth) {
+      const defW = (settings.drawingLineWidths && settings.drawingLineWidths[obj.type]) || 2;
+      const curW = Math.max(1, Math.min(4, Math.round(Number(obj.lineWidth) || defW)));
+      dom.selLineWidth.value = String(curW);
+    }
 
     dom.selFibControls.classList.toggle("hidden", obj.type !== "fib");
     dom.selTextControls.classList.toggle("hidden", obj.type !== "text");
@@ -1433,6 +1458,7 @@
             leverage: settings.leverage,
             equity: settings.equity,
             fibTemplate: settings.fibTemplate,
+            lineWidths: settings.drawingLineWidths,
           });
           drawingManager.setDrawings(loadedDrawings);
           saveDrawingsToStorage(loadedDrawings);
@@ -1616,6 +1642,7 @@
         leverage: settings.leverage,
         equity: settings.equity,
         fibTemplate: settings.fibTemplate,
+        lineWidths: settings.drawingLineWidths,
       });
       renderSelectionToolbar(drawingManager.getSelected());
     }
@@ -2487,6 +2514,19 @@
     // Selected-Object Popup Controls
     dom.selColorInput.addEventListener("input", () => {
       if (drawingManager) drawingManager.updateSelected({ color: dom.selColorInput.value });
+    });
+
+    dom.selLineWidth.addEventListener("change", () => {
+      const lw = parseInt(dom.selLineWidth.value, 10);
+      if (!Number.isFinite(lw) || lw < 1 || lw > 4 || !drawingManager) return;
+      const sel = drawingManager.getSelected();
+      if (!sel) return;
+      if (settings.drawingLineWidths && sel.type in settings.drawingLineWidths) {
+        settings.drawingLineWidths[sel.type] = lw;
+        saveSettings();
+        drawingManager.setConfig({ lineWidths: settings.drawingLineWidths });
+      }
+      drawingManager.updateSelected({ lineWidth: lw });
     });
 
     dom.selFibLabels.addEventListener("change", () => {

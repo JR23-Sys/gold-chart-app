@@ -270,7 +270,7 @@
         const y = Math.round(yCss * vpr) + 0.5;
         ctx.save();
         ctx.strokeStyle = obj.color || "#f59e0b";
-        ctx.lineWidth = Math.max(1, (obj.lineWidth || 1.5) * hpr);
+        ctx.lineWidth = Math.max(1, (Number(obj.lineWidth) || 2) * hpr);
         if (isPrev) ctx.setLineDash([5 * hpr, 4 * hpr]);
         ctx.beginPath();
         ctx.moveTo(0, y);
@@ -293,7 +293,7 @@
 
         ctx.save();
         ctx.strokeStyle = obj.color || "#2962ff";
-        ctx.lineWidth = Math.max(1.5, (obj.lineWidth || 2) * hpr);
+        ctx.lineWidth = Math.max(1, (Number(obj.lineWidth) || 2) * hpr);
         ctx.lineCap = "round";
         if (isPrev) ctx.setLineDash([5 * hpr, 4 * hpr]);
         ctx.beginPath();
@@ -321,12 +321,13 @@
         const ty = Math.min(y1, y2);
         const by = Math.max(y1, y2);
         const col = obj.color || "#2962ff";
+        const rectLw = Number(obj.lineWidth) > 0 ? Number(obj.lineWidth) : 1;
 
         ctx.save();
         ctx.fillStyle = hexToRgba(col, obj.fillAlpha || 0.14);
         ctx.fillRect(lx * hpr, ty * vpr, Math.max(1, (rx - lx) * hpr), Math.max(1, (by - ty) * vpr));
         ctx.strokeStyle = col;
-        ctx.lineWidth = Math.max(1, (isSel ? 1.8 : 1.3) * hpr);
+        ctx.lineWidth = Math.max(1, rectLw * hpr);
         if (isPrev) ctx.setLineDash([4 * hpr, 3 * hpr]);
         ctx.strokeRect(lx * hpr, ty * vpr, Math.max(1, (rx - lx) * hpr), Math.max(1, (by - ty) * vpr));
         ctx.restore();
@@ -385,6 +386,8 @@
         ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
         ctx.textBaseline = "bottom";
 
+        const fibLw = Number(obj.lineWidth) > 0 ? Number(obj.lineWidth) : 1;
+
         for (let i = 0; i < fibLevels.length; i++) {
           const lv = fibLevels[i];
           if (!lv.enabled) continue;
@@ -394,14 +397,9 @@
 
           const lvCol = lv.color || obj.color || "#2962ff";
           const yBmp = Math.round(ly * vpr) + 0.5;
-          const isKey =
-            Math.abs(lv.value - 0.5) < 1e-4 ||
-            Math.abs(lv.value - 0.618) < 1e-4 ||
-            Math.abs(lv.value - 1.618) < 1e-4 ||
-            Math.abs(lv.value - 4.236) < 1e-4;
 
           ctx.strokeStyle = lvCol;
-          ctx.lineWidth = Math.max(1, (isKey ? 1.5 : 1.1) * hpr);
+          ctx.lineWidth = Math.max(1, fibLw * hpr);
           ctx.beginPath();
           ctx.moveTo(lx * hpr, yBmp);
           ctx.lineTo(rx * hpr, yBmp);
@@ -634,6 +632,10 @@
       this._leverage = typeof opts.leverage === "number" ? opts.leverage : 500;
       this._equity = typeof opts.equity === "number" ? opts.equity : 1000;
       this._fibTemplate = cloneFibTemplate(opts.fibTemplate);
+      this._lineWidths = Object.assign(
+        { trendline: 2, hline: 2, rect: 1, fib: 1 },
+        opts.lineWidths || {}
+      );
 
       this._previewObj = null;
       this._draftOriginPx = null;
@@ -694,6 +696,9 @@
       if (typeof cfg.equity === "number" && cfg.equity > 0) this._equity = cfg.equity;
       if (Array.isArray(cfg.fibTemplate) && cfg.fibTemplate.length > 0) {
         this._fibTemplate = cloneFibTemplate(cfg.fibTemplate);
+      }
+      if (cfg.lineWidths && typeof cfg.lineWidths === "object") {
+        this._lineWidths = Object.assign({}, this._lineWidths, cfg.lineWidths);
       }
       this.redraw();
     }
@@ -1105,7 +1110,7 @@
             type: "hline",
             price,
             color: "#f59e0b",
-            lineWidth: 1.5,
+            lineWidth: Number(this._lineWidths.hline) || 2,
           });
           return;
         }
@@ -1183,11 +1188,17 @@
           p2: { utcSec: utcSec + metrics.tfSec * 4, price },
           color: "#2962ff",
         };
-        if (this._activeTool === "trendline") base.lineWidth = 2;
-        if (this._activeTool === "rect") base.fillAlpha = 0.14;
+        if (this._activeTool === "trendline") {
+          base.lineWidth = Number(this._lineWidths.trendline) || 2;
+        }
+        if (this._activeTool === "rect") {
+          base.fillAlpha = 0.14;
+          base.lineWidth = Number(this._lineWidths.rect) || 1;
+        }
         if (this._activeTool === "fib") {
           base.fibLevels = cloneFibTemplate(this._fibTemplate);
           base.showLabels = true;
+          base.lineWidth = Number(this._lineWidths.fib) || 1;
         }
 
         this._previewObj = base;
