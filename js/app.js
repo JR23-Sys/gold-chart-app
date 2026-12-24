@@ -101,9 +101,11 @@
   let sessionPrimitive = null;
   let periodSeparatorPrimitive = null;
   let indicatorManager = null;
+  let paperTrading = null;
   let drawingManager = null;
   let resizeObserver = null;
   let modalState = null;
+  let selectedPendingType = "BUY_LIMIT";
 
   const dom = {};
 
@@ -182,6 +184,71 @@
     dom.btnIndicators = document.getElementById("btn-indicators");
     dom.indCountBadge = document.getElementById("ind-count-badge");
     dom.btnReplayToggle = document.getElementById("btn-replay-toggle");
+    dom.btnPaperAccount = document.getElementById("btn-paper-account");
+    dom.btnPaperLabel = document.getElementById("btn-paper-label");
+    dom.acctLiveDot = document.getElementById("acct-live-dot");
+    dom.btnJournalToggle = document.getElementById("btn-journal-toggle");
+    dom.journalCountBadge = document.getElementById("journal-count-badge");
+
+    // Paper Trading Panel, Order Tools & Backtest Journal
+    dom.paperBackdrop = document.getElementById("paper-backdrop");
+    dom.paperPanel = document.getElementById("paper-panel");
+    dom.btnClosePaper = document.getElementById("btn-close-paper");
+    dom.paperEnabled = document.getElementById("paper-enabled");
+    dom.paperValBalance = document.getElementById("paper-val-balance");
+    dom.paperValEquity = document.getElementById("paper-val-equity");
+    dom.paperValFloating = document.getElementById("paper-val-floating");
+    dom.paperValMargin = document.getElementById("paper-val-margin");
+    dom.paperValFreeMargin = document.getElementById("paper-val-freemargin");
+    dom.paperValPnl = document.getElementById("paper-val-pnl");
+    dom.paperValWinRate = document.getElementById("paper-val-winrate");
+    dom.paperInitialEquity = document.getElementById("paper-initial-equity");
+    dom.paperLeverage = document.getElementById("paper-leverage");
+    dom.paperSpreadLabel = document.getElementById("paper-spread-label");
+    dom.paperSpread = document.getElementById("paper-spread");
+    dom.paperPosHeader = document.getElementById("paper-pos-header");
+    dom.paperPosList = document.getElementById("paper-pos-list");
+    dom.btnPaperOpenJournal = document.getElementById("btn-paper-open-journal");
+    dom.btnPaperReset = document.getElementById("btn-paper-reset");
+
+    dom.btnOrderInstant = document.getElementById("btn-order-instant");
+    dom.btnOrderPending = document.getElementById("btn-order-pending");
+    dom.instantOrderPopover = document.getElementById("instant-order-popover");
+    dom.btnCloseInstant = document.getElementById("btn-close-instant");
+    dom.btnExecSell = document.getElementById("btn-exec-sell");
+    dom.btnExecBuy = document.getElementById("btn-exec-buy");
+    dom.instantBidPrice = document.getElementById("instant-bid-price");
+    dom.instantAskPrice = document.getElementById("instant-ask-price");
+    dom.instantSpreadInfo = document.getElementById("instant-spread-info");
+    dom.instantMarginInfo = document.getElementById("instant-margin-info");
+    dom.instantLot = document.getElementById("instant-lot");
+    dom.instantSl = document.getElementById("instant-sl");
+    dom.instantTp = document.getElementById("instant-tp");
+    dom.instantNote = document.getElementById("instant-note");
+
+    dom.pendingOrderPopover = document.getElementById("pending-order-popover");
+    dom.btnClosePending = document.getElementById("btn-close-pending");
+    dom.pendingTypeButtons = Array.from(document.querySelectorAll(".pend-type-btn"));
+    dom.pendingLot = document.getElementById("pending-lot");
+    dom.pendingSlDist = document.getElementById("pending-sl-dist");
+    dom.pendingTpDist = document.getElementById("pending-tp-dist");
+    dom.pendingNote = document.getElementById("pending-note");
+    dom.btnPlacePendingMode = document.getElementById("btn-place-pending-mode");
+    dom.pendingBanner = document.getElementById("pending-banner");
+    dom.pendingBannerText = document.getElementById("pending-banner-text");
+    dom.btnCancelPending = document.getElementById("btn-cancel-pending");
+
+    dom.journalDrawer = document.getElementById("journal-drawer");
+    dom.btnCloseJournal = document.getElementById("btn-close-journal");
+    dom.btnExportJournalCsv = document.getElementById("btn-export-journal-csv");
+    dom.btnResetJournal = document.getElementById("btn-reset-journal");
+    dom.jStatTotal = document.getElementById("j-stat-total");
+    dom.jStatWl = document.getElementById("j-stat-wl");
+    dom.jStatWr = document.getElementById("j-stat-wr");
+    dom.jStatPnl = document.getElementById("j-stat-pnl");
+    dom.jStatPf = document.getElementById("j-stat-pf");
+    dom.jStatDd = document.getElementById("j-stat-dd");
+    dom.journalTableBody = document.getElementById("journal-table-body");
     dom.offsetSelect = document.getElementById("broker-offset-select");
     dom.settingsOffsetSelect = document.getElementById("settings-offset-select");
     dom.btnLoadLocal = document.getElementById("btn-load-local");
@@ -453,7 +520,11 @@
      ======================================================================== */
   function toggleIndicatorsPanel(forceOpen) {
     dom.layoutDropdown.classList.remove("open");
-    toggleSettingsPanel(false);
+    if (forceOpen !== false) {
+      toggleSettingsPanel(false);
+      dom.paperPanel.classList.remove("open");
+      dom.paperBackdrop.classList.remove("open");
+    }
     const shouldOpen =
       typeof forceOpen === "boolean"
         ? forceOpen
@@ -703,6 +774,28 @@
 
     indicatorManager = new GoldIndicators.IndicatorManager(chart, settings.indicators);
 
+    paperTrading = new GoldPaperTrading.PaperTradingManager({
+      container: dom.chartContainer,
+      theme: settings.theme,
+      getContext: () => {
+        const market = getCurrentMarketPrice();
+        return {
+          bidPrice: market.bidPrice,
+          currentUtc: market.currentUtc,
+          timeframe: settings.timeframe,
+          isReplayActive: replay.active,
+          isCutMode: replay.selectingCut,
+          activeDrawingTool: drawingManager ? drawingManager.getTool() : "cursor",
+        };
+      },
+      onStateChange: () => {
+        updatePaperUi();
+      },
+      onNotify: (msg, type) => {
+        showToast(msg, type);
+      },
+    });
+
     drawingManager = new GoldDrawingManager.DrawingManager({
       container: dom.chartContainer,
       theme: settings.theme,
@@ -768,6 +861,7 @@
       try { mainSeries.detachPrimitive(sessionPrimitive); } catch (_) {}
       try { mainSeries.detachPrimitive(periodSeparatorPrimitive); } catch (_) {}
       try { mainSeries.detachPrimitive(indicatorManager.getBBFillPrimitive()); } catch (_) {}
+      try { mainSeries.detachPrimitive(paperTrading); } catch (_) {}
       try { mainSeries.detachPrimitive(drawingManager); } catch (_) {}
       chart.removeSeries(mainSeries);
       mainSeries = null;
@@ -786,6 +880,7 @@
     mainSeries.attachPrimitive(periodSeparatorPrimitive);
     mainSeries.attachPrimitive(indicatorManager.getBBFillPrimitive());
     mainSeries.attachPrimitive(drawingManager);
+    mainSeries.attachPrimitive(paperTrading);
   }
 
   /* ========================================================================
@@ -1036,15 +1131,254 @@
   }
 
   /* ========================================================================
+     Paper Trading UI Sync, Order Popovers & Backtest Journal Rendering
+     ======================================================================== */
+  function getCurrentMarketPrice() {
+    if (replay.active && rawDataset && replay.m1Index >= 0 && replay.m1Index < rawDataset.count) {
+      return {
+        bidPrice: rawDataset.close[replay.m1Index],
+        currentUtc: rawDataset.utcSec[replay.m1Index],
+      };
+    }
+    if (rawDataset && rawDataset.count > 0) {
+      return {
+        bidPrice: rawDataset.close[rawDataset.count - 1],
+        currentUtc: rawDataset.utcSec[rawDataset.count - 1],
+      };
+    }
+    return { bidPrice: null, currentUtc: null };
+  }
+
+  function togglePaperPanel(forceOpen) {
+    dom.layoutDropdown.classList.remove("open");
+    if (forceOpen !== false) {
+      toggleSettingsPanel(false);
+      toggleIndicatorsPanel(false);
+    }
+    const shouldOpen =
+      typeof forceOpen === "boolean"
+        ? forceOpen
+        : !dom.paperPanel.classList.contains("open");
+    dom.paperPanel.classList.toggle("open", shouldOpen);
+    dom.paperBackdrop.classList.toggle("open", shouldOpen);
+    updatePaperUi();
+  }
+
+  function toggleJournalDrawer(forceOpen) {
+    const shouldOpen =
+      typeof forceOpen === "boolean"
+        ? forceOpen
+        : dom.journalDrawer.classList.contains("hidden");
+    dom.journalDrawer.classList.toggle("hidden", !shouldOpen);
+    dom.btnJournalToggle.classList.toggle("active", shouldOpen);
+    if (shouldOpen) renderJournalTable();
+  }
+
+  function closeOrderPopovers() {
+    dom.instantOrderPopover.classList.remove("open");
+    dom.pendingOrderPopover.classList.remove("open");
+    dom.btnOrderInstant.classList.remove("active");
+    if (!paperTrading || !paperTrading.getPendingPlacement()) {
+      dom.btnOrderPending.classList.remove("active");
+    }
+  }
+
+  function updateInstantTicketPrices() {
+    if (!paperTrading) return;
+    const st = paperTrading.getState();
+    const mkt = getCurrentMarketPrice();
+    const bid = mkt.bidPrice;
+    const ask = Number.isFinite(bid) ? Math.round((bid + st.spread) * 100) / 100 : null;
+
+    dom.instantBidPrice.textContent = Number.isFinite(bid) ? bid.toFixed(2) : "--";
+    dom.instantAskPrice.textContent = Number.isFinite(ask) ? ask.toFixed(2) : "--";
+    const pts = Math.round(st.spread * 100);
+    dom.instantSpreadInfo.textContent = `Spread: $${st.spread.toFixed(2)} (${pts} pts)`;
+
+    const lot = parseFloat(dom.instantLot.value) || st.defaultLot || 0.01;
+    if (Number.isFinite(ask)) {
+      const estMargin = (ask * lot * st.contractSize) / st.leverage;
+      dom.instantMarginInfo.textContent = `Est. Margin: $${estMargin.toFixed(2)}`;
+    } else {
+      dom.instantMarginInfo.textContent = "Est. Margin: --";
+    }
+  }
+
+  function updatePaperUi() {
+    if (!paperTrading) return;
+    const st = paperTrading.getState();
+    const mkt = getCurrentMarketPrice();
+    const sum = paperTrading.getAccountSummary(mkt.bidPrice);
+
+    // Header Akun button & dot
+    dom.acctLiveDot.classList.toggle("hidden", !st.enabled);
+    dom.btnPaperAccount.classList.toggle(
+      "active",
+      st.enabled || dom.paperPanel.classList.contains("open")
+    );
+    dom.btnPaperLabel.textContent = st.enabled ? `$${sum.equity.toFixed(0)}` : "Akun";
+
+    // Header Journal badge
+    const jCount = st.journal.length;
+    dom.journalCountBadge.textContent = String(jCount);
+    dom.journalCountBadge.classList.toggle("hidden", jCount === 0);
+
+    // Sidebar Instant & Pending Order Tools (locked/dimmed when Paper Trading is OFF)
+    const isEnabled = st.enabled;
+    dom.btnOrderInstant.disabled = !isEnabled;
+    dom.btnOrderPending.disabled = !isEnabled;
+    dom.btnOrderInstant.classList.toggle("order-locked", !isEnabled);
+    dom.btnOrderPending.classList.toggle("order-locked", !isEnabled);
+    dom.btnOrderInstant.setAttribute(
+      "data-tooltip",
+      isEnabled
+        ? "Instant Order (Buy / Sell Market)"
+        : "Instant Order (Aktifkan Simulasi Akun dulu)"
+    );
+    dom.btnOrderPending.setAttribute(
+      "data-tooltip",
+      isEnabled
+        ? "Pending Order (Buy/Sell Limit & Stop)"
+        : "Pending Order (Aktifkan Simulasi Akun dulu)"
+    );
+    if (!isEnabled) closeOrderPopovers();
+
+    // Pending placement banner
+    const pendMode = paperTrading.getPendingPlacement();
+    dom.pendingBanner.classList.toggle("hidden", !pendMode);
+    if (pendMode) {
+      dom.pendingBannerText.textContent = `Klik di grafik untuk menaruh ${GoldPaperTrading.formatOrderTypeLabel(pendMode.orderType)} (${pendMode.lot.toFixed(2)} lot)`;
+      dom.btnOrderPending.classList.add("active");
+    } else if (!dom.pendingOrderPopover.classList.contains("open")) {
+      dom.btnOrderPending.classList.remove("active");
+    }
+
+    // Account Panel values
+    dom.paperEnabled.checked = st.enabled;
+    if (document.activeElement !== dom.paperInitialEquity) {
+      dom.paperInitialEquity.value = String(st.initialEquity);
+    }
+    dom.paperLeverage.value = String(st.leverage);
+    if (document.activeElement !== dom.paperSpread) {
+      dom.paperSpread.value = String(st.spread);
+    }
+    dom.paperSpreadLabel.textContent = `Spread ($ · ${Math.round(st.spread * 100)}p)`;
+
+    dom.paperValBalance.textContent = `$${sum.balance.toFixed(2)}`;
+    dom.paperValEquity.textContent = `$${sum.equity.toFixed(2)}`;
+    dom.paperValEquity.className =
+      "metric-val " + (sum.floatingPnl > 0 ? "up" : sum.floatingPnl < 0 ? "down" : "");
+    const flSign = sum.floatingPnl >= 0 ? "+" : "-";
+    dom.paperValFloating.textContent = `Float: ${flSign}$${Math.abs(sum.floatingPnl).toFixed(2)}`;
+
+    dom.paperValMargin.textContent = `$${sum.usedMargin.toFixed(2)}`;
+    dom.paperValFreeMargin.textContent = `Free: $${sum.freeMargin.toFixed(2)}`;
+
+    const pnlSign = sum.totalPnl >= 0 ? "+" : "-";
+    dom.paperValPnl.textContent = `${pnlSign}$${Math.abs(sum.totalPnl).toFixed(2)} (${pnlSign}${Math.abs(sum.totalPnlPct).toFixed(1)}%)`;
+    dom.paperValPnl.className =
+      "metric-val " + (sum.totalPnl > 0 ? "up" : sum.totalPnl < 0 ? "down" : "");
+    dom.paperValWinRate.textContent = `WR: ${sum.winRate.toFixed(1)}% (${jCount} trade)`;
+
+    // Active Positions & Pending list inside Account Panel
+    dom.paperPosHeader.textContent = `Posisi Aktif & Pending (${st.positions.length})`;
+    if (st.positions.length === 0) {
+      dom.paperPosList.innerHTML = `<div class="hint-note">Belum ada posisi terbuka atau pending order.</div>`;
+    } else {
+      dom.paperPosList.innerHTML = "";
+      st.positions.forEach((pos) => {
+        const row = document.createElement("div");
+        row.className = "pos-mini-row";
+        const isOpen = pos.status === "OPEN";
+        const fl = isOpen ? paperTrading.calcFloatingPnl(pos, sum.bid, sum.ask) : 0;
+        const flStr = isOpen
+          ? `<b style="color:${fl >= 0 ? "var(--bull-text)" : "var(--bear-text)"}">${fl >= 0 ? "+" : "-"}$${Math.abs(fl).toFixed(2)}</b>`
+          : `<span style="color:#d97706; font-weight:700;">PENDING</span>`;
+
+        row.innerHTML =
+          `<span><b>#${pos.ticket} ${GoldPaperTrading.formatOrderTypeLabel(pos.orderType)}</b> ${pos.lot.toFixed(2)} @ ${pos.entryPrice.toFixed(2)}</span>` +
+          `<span style="display:inline-flex; align-items:center; gap:6px;">${flStr}<button class="pos-mini-close">${isOpen ? "Close" : "Cancel"}</button></span>`;
+
+        row.querySelector(".pos-mini-close").addEventListener("click", () => {
+          paperTrading.closePositionManually(pos.id);
+        });
+        dom.paperPosList.appendChild(row);
+      });
+    }
+
+    updateInstantTicketPrices();
+    if (!dom.journalDrawer.classList.contains("hidden")) {
+      renderJournalTable();
+    }
+  }
+
+  function renderJournalTable() {
+    if (!paperTrading) return;
+    const st = paperTrading.getState();
+    const stats = paperTrading.getJournalStats();
+
+    dom.jStatTotal.textContent = String(stats.totalTrades);
+    dom.jStatWl.textContent = `${stats.wins} / ${stats.losses}`;
+    dom.jStatWr.textContent = `${stats.winRate.toFixed(1)}%`;
+
+    const sign = stats.netPnl >= 0 ? "+" : "-";
+    dom.jStatPnl.textContent = `${sign}$${Math.abs(stats.netPnl).toFixed(2)} (${sign}${Math.abs(stats.netPnlPct).toFixed(1)}%)`;
+    dom.jStatPnl.className = stats.netPnl > 0 ? "up" : stats.netPnl < 0 ? "down" : "";
+    dom.jStatPf.textContent = !Number.isFinite(stats.profitFactor)
+      ? "∞"
+      : stats.profitFactor.toFixed(2);
+    dom.jStatDd.textContent = `${stats.maxDrawdownPct.toFixed(2)}%`;
+
+    if (st.journal.length === 0) {
+      dom.journalTableBody.innerHTML =
+        `<tr><td colspan="13" class="journal-empty">Belum ada riwayat trade. Aktifkan Simulasi Akun, pasang order, dan jalankan Bar Replay.</td></tr>`;
+      return;
+    }
+
+    dom.journalTableBody.innerHTML = "";
+    for (let i = st.journal.length - 1; i >= 0; i--) {
+      const r = st.journal[i];
+      const tr = document.createElement("tr");
+      const outCls =
+        r.outcome === "WIN" ? "win" : r.outcome === "LOSS" ? "loss" : "manual";
+      const pSign = r.pnl >= 0 ? "+" : "-";
+      const pCol = r.pnl >= 0 ? "var(--bull-text)" : "var(--bear-text)";
+
+      tr.innerHTML =
+        `<td>${r.no}</td>` +
+        `<td><b>${GoldPaperTrading.formatOrderTypeLabel(r.orderType)}</b></td>` +
+        `<td>${r.timeframe}</td>` +
+        `<td>${fmtDateTimeBroker(r.entryUtc)}</td>` +
+        `<td>${fmtDateTimeBroker(r.exitUtc)}</td>` +
+        `<td>${r.entryPrice.toFixed(2)}</td>` +
+        `<td>${r.sl !== null ? r.sl.toFixed(2) : "-"}</td>` +
+        `<td>${r.tp !== null ? r.tp.toFixed(2) : "-"}</td>` +
+        `<td>${r.lot.toFixed(2)}</td>` +
+        `<td><span class="j-badge ${outCls}">${r.outcome}</span></td>` +
+        `<td style="font-weight:700; color:${pCol};">${pSign}$${Math.abs(r.pnl).toFixed(2)}</td>` +
+        `<td>$${r.equityAfter.toFixed(2)}</td>` +
+        `<td><input class="j-note-input" type="text" value="" placeholder="Tulis catatan..." /></td>`;
+
+      const noteInp = tr.querySelector(".j-note-input");
+      noteInp.value = r.note || "";
+      noteInp.addEventListener("change", () => {
+        paperTrading.updateJournalNote(i, noteInp.value);
+      });
+      dom.journalTableBody.appendChild(tr);
+    }
+  }
+
+  /* ========================================================================
      Save / Load Layout JSON
      ======================================================================== */
   function exportLayoutJson() {
     const payload = {
       app: "GOLD_CHART_APP",
-      version: 4,
+      version: 5,
       exportedAt: new Date().toISOString(),
       settings: deepClone(settings),
       drawings: drawingManager ? drawingManager.getDrawings() : [],
+      paperTrading: paperTrading ? paperTrading.exportState() : null,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -1099,13 +1433,17 @@
           drawingManager.setDrawings(loadedDrawings);
           saveDrawingsToStorage(loadedDrawings);
         }
+        if (paperTrading && parsed.paperTrading) {
+          paperTrading.importState(parsed.paperTrading);
+        }
 
         renderIndicatorSlotsUi();
         createMainSeries();
         applyThemeAndColors();
         renderActiveTimeframe(false, false);
+        updatePaperUi();
         showToast(
-          `Layout berhasil dimuat: ${loadedDrawings.length} gambar, indikator & pengaturan diterapkan.`,
+          `Layout berhasil dimuat: ${loadedDrawings.length} gambar, indikator, akun simulasi & jurnal diterapkan.`,
           "success"
         );
       } catch (err) {
@@ -1231,6 +1569,10 @@
     }
 
     if (drawingManager) drawingManager.redraw();
+    if (paperTrading) {
+      paperTrading.redraw();
+      updatePaperUi();
+    }
     updateIndicatorLegendAndBadge();
     updateLegendForBar(total > 0 ? displayRes.candles[total - 1] : null, total - 1);
     updateStatusBar();
@@ -1272,6 +1614,9 @@
         fibTemplate: settings.fibTemplate,
       });
       renderSelectionToolbar(drawingManager.getSelected());
+    }
+    if (paperTrading) {
+      paperTrading.setTheme(settings.theme);
     }
     syncUiState();
   }
@@ -1362,6 +1707,7 @@
     }
 
     const fullRes = getOrBuildFullResampled(settings.timeframe, settings.brokerOffset);
+    const prevM1 = replay.m1Index;
     let openedNewBar = false;
 
     if (settings.replayStepMode === "m1") {
@@ -1406,6 +1752,10 @@
       if (indicatorManager) {
         indicatorManager.updateLastBar(candles, openedNewBar);
         updateIndicatorLegendAndBadge();
+      }
+      if (paperTrading) {
+        paperTrading.evaluateM1Range(rawDataset, prevM1 + 1, replay.m1Index);
+        updatePaperUi();
       }
       if (drawingManager) drawingManager.redraw();
       if (!isCrosshairHovering) {
@@ -1463,6 +1813,10 @@
         renderActiveTimeframe(false, true);
       }
 
+      if (paperTrading) {
+        paperTrading.evaluateM1Range(rawDataset, prevM1 + 1, replay.m1Index);
+        updatePaperUi();
+      }
       if (drawingManager) drawingManager.redraw();
       if (!isCrosshairHovering) {
         const curLast = candles.length - 1;
@@ -1706,6 +2060,8 @@
     if (forceOpen !== false) {
       dom.indicatorsPanel.classList.remove("open");
       dom.indicatorsBackdrop.classList.remove("open");
+      dom.paperPanel.classList.remove("open");
+      dom.paperBackdrop.classList.remove("open");
     }
     const shouldOpen =
       typeof forceOpen === "boolean"
@@ -1930,11 +2286,169 @@
       );
     });
 
+    // Paper Trading Account Panel & Backtest Journal Events
+    dom.btnPaperAccount.addEventListener("click", () => togglePaperPanel());
+    dom.btnClosePaper.addEventListener("click", () => togglePaperPanel(false));
+    dom.paperBackdrop.addEventListener("click", () => togglePaperPanel(false));
+
+    dom.paperEnabled.addEventListener("change", () => {
+      paperTrading.updateSettings({ enabled: dom.paperEnabled.checked });
+      showToast(
+        dom.paperEnabled.checked
+          ? "Simulasi Akun Paper Trading AKTIF. Tombol Order di sidebar kiri kini siap dipakai."
+          : "Simulasi Akun dinonaktifkan.",
+        dom.paperEnabled.checked ? "success" : ""
+      );
+    });
+
+    dom.paperInitialEquity.addEventListener("input", () => {
+      const v = parseFloat(dom.paperInitialEquity.value);
+      if (Number.isFinite(v) && v >= 10) paperTrading.updateSettings({ initialEquity: v });
+    });
+    dom.paperLeverage.addEventListener("change", () => {
+      const v = parseInt(dom.paperLeverage.value, 10);
+      if (Number.isFinite(v) && v > 0) paperTrading.updateSettings({ leverage: v });
+    });
+    dom.paperSpread.addEventListener("input", () => {
+      const v = parseFloat(dom.paperSpread.value);
+      if (Number.isFinite(v) && v >= 0) paperTrading.updateSettings({ spread: v });
+    });
+
+    dom.btnPaperOpenJournal.addEventListener("click", () => {
+      togglePaperPanel(false);
+      toggleJournalDrawer(true);
+    });
+
+    dom.btnPaperReset.addEventListener("click", () => {
+      openModal({
+        title: "Reset Akun Simulasi?",
+        desc: `Balance akan dikembalikan ke Modal Awal ($${paperTrading.getState().initialEquity.toFixed(2)}), semua posisi terbuka/pending dan jurnal backtest akan dikosongkan.`,
+        okLabel: "Reset Akun",
+        showInput: false,
+        onConfirm: () => {
+          paperTrading.resetAccount();
+          showToast("Akun simulasi berhasil di-reset.", "success");
+        },
+      });
+    });
+
+    // Sidebar Instant Order Popover
+    dom.btnOrderInstant.addEventListener("click", () => {
+      if (!paperTrading.getState().enabled) return;
+      if (drawingManager) drawingManager.setTool("cursor");
+      paperTrading.cancelPendingPlacement();
+      const willOpen = !dom.instantOrderPopover.classList.contains("open");
+      closeOrderPopovers();
+      if (willOpen) {
+        dom.instantLot.value = String(paperTrading.getState().defaultLot || 0.01);
+        updateInstantTicketPrices();
+        dom.instantOrderPopover.classList.add("open");
+        dom.btnOrderInstant.classList.add("active");
+      }
+    });
+    dom.btnCloseInstant.addEventListener("click", () => closeOrderPopovers());
+    dom.instantLot.addEventListener("input", () => {
+      const v = parseFloat(dom.instantLot.value);
+      if (Number.isFinite(v) && v >= 0.01) paperTrading.updateSettings({ defaultLot: v });
+      updateInstantTicketPrices();
+    });
+
+    const execInstant = (dir) => {
+      const lot = parseFloat(dom.instantLot.value) || 0.01;
+      const sl = parseFloat(dom.instantSl.value);
+      const tp = parseFloat(dom.instantTp.value);
+      const note = dom.instantNote.value;
+      const created = paperTrading.placeInstantOrder({
+        direction: dir,
+        lot,
+        sl: Number.isFinite(sl) && sl > 0 ? sl : null,
+        tp: Number.isFinite(tp) && tp > 0 ? tp : null,
+        note,
+      });
+      if (created) {
+        dom.instantSl.value = "";
+        dom.instantTp.value = "";
+        dom.instantNote.value = "";
+        closeOrderPopovers();
+      }
+    };
+    dom.btnExecBuy.addEventListener("click", () => execInstant("BUY"));
+    dom.btnExecSell.addEventListener("click", () => execInstant("SELL"));
+
+    // Sidebar Pending Order Popover & Placement Mode
+    dom.btnOrderPending.addEventListener("click", () => {
+      if (!paperTrading.getState().enabled) return;
+      if (drawingManager) drawingManager.setTool("cursor");
+      const willOpen = !dom.pendingOrderPopover.classList.contains("open");
+      paperTrading.cancelPendingPlacement();
+      closeOrderPopovers();
+      if (willOpen) {
+        dom.pendingLot.value = String(paperTrading.getState().defaultLot || 0.01);
+        dom.pendingOrderPopover.classList.add("open");
+        dom.btnOrderPending.classList.add("active");
+      }
+    });
+    dom.btnClosePending.addEventListener("click", () => closeOrderPopovers());
+
+    dom.pendingTypeButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedPendingType = btn.dataset.ptype;
+        dom.pendingTypeButtons.forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+
+    dom.btnPlacePendingMode.addEventListener("click", () => {
+      const lot = parseFloat(dom.pendingLot.value) || 0.01;
+      const slDist = parseFloat(dom.pendingSlDist.value) || 0;
+      const tpDist = parseFloat(dom.pendingTpDist.value) || 0;
+      const note = dom.pendingNote.value;
+      paperTrading.updateSettings({ defaultLot: lot });
+      dom.pendingOrderPopover.classList.remove("open");
+      if (drawingManager) {
+        drawingManager.setTool("cursor");
+        drawingManager.selectById(null);
+      }
+      paperTrading.startPendingPlacement({
+        orderType: selectedPendingType,
+        lot,
+        slDist,
+        tpDist,
+        note,
+      });
+      dom.pendingNote.value = "";
+    });
+    dom.btnCancelPending.addEventListener("click", () => paperTrading.cancelPendingPlacement());
+
+    // Backtest Journal Drawer Events
+    dom.btnJournalToggle.addEventListener("click", () => toggleJournalDrawer());
+    dom.btnCloseJournal.addEventListener("click", () => toggleJournalDrawer(false));
+    dom.btnExportJournalCsv.addEventListener("click", () => {
+      paperTrading.exportJournalCsv((u) => fmtDateTimeBroker(u));
+    });
+    dom.btnResetJournal.addEventListener("click", () => {
+      if (paperTrading.getState().journal.length === 0) {
+        showToast("Jurnal backtest masih kosong.");
+        return;
+      }
+      openModal({
+        title: "Reset Jurnal Backtest?",
+        desc: "Seluruh riwayat trade di tabel jurnal akan dihapus (Balance & posisi aktif tidak berubah).",
+        okLabel: "Hapus Jurnal",
+        showInput: false,
+        onConfirm: () => {
+          paperTrading.resetJournalOnly();
+          showToast("Jurnal backtest dikosongkan.", "success");
+        },
+      });
+    });
+
     // Left Sidebar Drawing Tools
     dom.sidebarTools.forEach((btn) => {
       btn.addEventListener("click", () => {
         const tool = btn.dataset.tool;
         if (replay.selectingCut) setCutSelectionMode(false);
+        closeOrderPopovers();
+        if (paperTrading) paperTrading.cancelPendingPlacement();
         if (drawingManager) drawingManager.setTool(tool);
       });
     });
@@ -2189,6 +2703,9 @@
           return;
         }
         if (replay.selectingCut) setCutSelectionMode(false);
+        if (paperTrading && paperTrading.cancelPendingPlacement()) return;
+        closeOrderPopovers();
+        togglePaperPanel(false);
         if (drawingManager) {
           if (!drawingManager.cancelActiveDraft() && drawingManager.getTool() !== "cursor") {
             drawingManager.setTool("cursor");
@@ -2343,6 +2860,7 @@
     initChart();
     renderIndicatorSlotsUi();
     syncUiState();
+    updatePaperUi();
     bindEvents();
     handleLoadLocalData(true);
   });

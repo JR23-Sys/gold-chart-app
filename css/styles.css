@@ -392,6 +392,32 @@ input {
   color: var(--bear-text);
 }
 
+.side-btn.order-tool {
+  color: var(--accent);
+}
+
+.side-btn.order-tool.order-locked,
+.side-btn.order-tool:disabled {
+  color: var(--text-muted);
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.side-btn.order-tool.active {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+/* Stage Column (Chart + Collapsible Bottom Journal Drawer) */
+.stage-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
 .side-group {
   display: flex;
   flex-direction: column;
@@ -1764,6 +1790,410 @@ input[type="color"]::-webkit-color-swatch {
 }
 
 /* ==========================================================================
+   Tahap 5: Paper Trading Account Panel, Order Popovers & Backtest Journal
+   ========================================================================== */
+.acct-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--bull-text);
+  display: inline-block;
+}
+
+.acct-live-dot.hidden {
+  display: none;
+}
+
+.paper-panel {
+  position: fixed;
+  top: calc(var(--header-h) + 6px);
+  right: 12px;
+  width: 356px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - var(--header-h) - 36px);
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  box-shadow: var(--shadow-popover);
+  z-index: 54;
+  display: none;
+  flex-direction: column;
+}
+
+.paper-panel.open {
+  display: flex;
+}
+
+.paper-metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.metric-box {
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.metric-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.metric-val {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.metric-val.up {
+  color: var(--bull-text);
+}
+
+.metric-val.down {
+  color: var(--bear-text);
+}
+
+.metric-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.pos-mini-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.pos-mini-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-mini-close {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--bear-text);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pos-mini-close:hover {
+  background: rgba(242, 54, 69, 0.12);
+}
+
+/* Floating Order Ticket Popover (Anchored right next to Left Sidebar) */
+.order-popover {
+  position: absolute;
+  top: 56px;
+  left: 10px;
+  width: 280px;
+  max-width: calc(100% - 20px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-popover);
+  z-index: 35;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.order-popover.open {
+  display: flex;
+}
+
+.order-pop-body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.order-price-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.exec-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border: none;
+  border-radius: 7px;
+  color: #ffffff;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.12s, transform 0.08s;
+}
+
+.exec-btn:hover {
+  filter: brightness(1.06);
+}
+
+.exec-btn:active {
+  transform: scale(0.98);
+}
+
+.exec-btn.sell {
+  background: #f23645;
+}
+
+.exec-btn.buy {
+  background: #089981;
+}
+
+.exec-btn small {
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.exec-btn strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pending-type-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.pend-type-btn {
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pend-type-btn.active.buy {
+  background: rgba(8, 153, 129, 0.16);
+  border-color: #089981;
+  color: #089981;
+}
+
+.pend-type-btn.active.sell {
+  background: rgba(242, 54, 69, 0.16);
+  border-color: #f23645;
+  color: #f23645;
+}
+
+/* Pending Placement Banner */
+.pending-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #d97706;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 4px 16px rgba(217, 119, 6, 0.35);
+  white-space: nowrap;
+}
+
+.pending-banner.hidden {
+  display: none;
+}
+
+/* Collapsible Bottom Backtest Journal Drawer */
+.journal-drawer {
+  height: 235px;
+  min-height: 170px;
+  max-height: 44vh;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border-top: 2px solid var(--border-strong);
+  z-index: 24;
+}
+
+.journal-drawer.hidden {
+  display: none;
+}
+
+.journal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-color);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.journal-head::-webkit-scrollbar {
+  display: none;
+}
+
+.journal-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.j-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.j-stat b {
+  color: var(--text-primary);
+}
+
+.j-stat b.up {
+  color: var(--bull-text);
+}
+
+.j-stat b.down {
+  color: var(--bear-text);
+}
+
+.journal-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.journal-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.journal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.journal-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-surface);
+  z-index: 2;
+  text-align: left;
+  padding: 6px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.journal-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+.journal-table tr:hover td {
+  background: var(--bg-subtle);
+}
+
+.j-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.j-badge.win {
+  background: rgba(8, 153, 129, 0.16);
+  color: var(--bull-text);
+}
+
+.j-badge.loss {
+  background: rgba(242, 54, 69, 0.16);
+  color: var(--bear-text);
+}
+
+.j-badge.manual {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.j-note-input {
+  width: 120px;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 11px;
+  user-select: text;
+}
+
+.j-note-input:hover,
+.j-note-input:focus {
+  border-color: var(--border-strong);
+  background: var(--bg-subtle);
+  outline: none;
+}
+
+.journal-empty {
+  padding: 24px 12px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* ==========================================================================
    Toast Notification
    ========================================================================== */
 .toast-container {
@@ -1817,40 +2247,45 @@ input[type="color"]::-webkit-color-swatch {
 /* ==========================================================================
    Compact Responsive Tweaks (Surface Laptop Go & Small Screens <= 1100px)
    ========================================================================== */
-@media (max-width: 1320px) {
+@media (max-width: 1380px) {
   .btn-label-lg {
     display: none;
   }
   .btn-label-md {
     display: none;
   }
-  .tf-btn {
-    min-width: 26px;
-    padding: 0 5px;
-    font-size: 11.5px;
-  }
-  .tool-btn {
-    padding: 0 6px;
-    font-size: 11.5px;
-    gap: 4px;
-  }
-  .v-divider {
-    margin: 0 2px;
-  }
-}
-
-@media (max-width: 1120px) {
   .source-tag {
     display: none;
   }
   .tf-btn {
     min-width: 24px;
     padding: 0 4px;
+    font-size: 11.5px;
   }
   .tool-btn {
     padding: 0 5px;
+    font-size: 11.5px;
+    gap: 3px;
+  }
+  .v-divider {
+    margin: 0 1px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .btn-label-sm {
+    display: none;
+  }
+  .tf-btn {
+    min-width: 22px;
+    padding: 0 3.5px;
+    font-size: 11px;
+  }
+  .tool-btn {
+    padding: 0 4.5px;
+    font-size: 11px;
   }
   .offset-select {
-    max-width: 96px;
+    max-width: 82px;
   }
 }

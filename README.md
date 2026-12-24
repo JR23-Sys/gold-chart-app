@@ -23,6 +23,11 @@ Aplikasi web charting ringan bergaya TradingView untuk latihan & analisis **Gold
 - **Indikator Bawaan (Real-Time di M1–D1 & Bar Replay)**:
   - **Bollinger Bands (BB)**: atur Period (default `20`), Deviasi (`2.0`), sumber harga (`O/H/L/C`), warna & ketebalan Upper/Middle/Lower, serta latar transparan tipis.
   - **Moving Average / EMA (3 Slot Independen)**: tipe `SMA` / `EMA` / `WMA`, Period bebas (`5`, `10`, `20`, `50`, `200`, dll.), sumber harga, warna, dan ketebalan garis.
+- **Simulasi Akun Paper Trading, Garis Bid/Ask & Jurnal Backtest (Terpisah dari Alat Gambar RR)**:
+  - **Akun Simulasi (tombol Akun)**: toggle ON/OFF, Modal Awal (`$1000`), Leverage (`1:100 / 1:500 / 1:1000`), Spread XAUUSD (`$0.25` / `25 pts`), ringkasan live Balance, Equity, Floating P&L, Margin Terpakai, Win Rate, dan Reset Akun.
+  - **Garis Bid & Ask Realistis**: muncul saat Simulasi Akun ON & Bar Replay aktif (`BUY` buka di Ask / tutup di Bid, `SELL` buka di Bid / tutup di Ask).
+  - **Order Eksekusi (Sidebar Kiri)**: **Instant Order (Buy/Sell Market)** dan **Pending Order (Buy/Sell Limit & Stop)** dengan garis Entry/SL/TP yang bisa digeser naik-turun langsung di grafik beserta tombol tutup/batal cepat (`×`).
+  - **Evaluasi Akurat Per M1 & Jurnal Backtest (tombol Jurnal)**: evaluasi SL/TP & Pending Order per candle M1 selama Bar Replay (aturan konservatif SL lebih dulu jika terkena bersama), tabel jurnal lengkap + statistik (`Win Rate`, `Net P&L`, `Profit Factor`, `Max Drawdown`), **Export Jurnal CSV**, dan tersimpan otomatis di `localStorage` serta **Save/Load JSON**.
 - **Auto-Save + Save / Load Layout JSON**:
   - Setiap gambar & pengaturan tersimpan otomatis ke `localStorage`.
   - Gunakan menu **JSON → Save JSON / Load JSON** untuk memindahkan analisis antar Surface Laptop Go, PC utama, dan iPad mini.

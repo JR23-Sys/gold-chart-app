@@ -67,7 +67,7 @@
             <rect x="8" y="3.5" width="4" height="13" rx="1" fill="currentColor" fill-opacity="0.4" />
             <rect x="13.5" y="3.5" width="4" height="13" rx="1" fill="currentColor" fill-opacity="0.18" />
           </svg>
-          <span>Sesi</span>
+          <span class="btn-label-sm">Sesi</span>
         </button>
 
         <!-- Period Separator Toggle (MT5 Style) -->
@@ -77,7 +77,7 @@
             <line x1="14" y1="3" x2="14" y2="17" stroke-dasharray="2.5 2.5" />
             <polyline points="2.5 12 6 9 10 11 14 7.5 17.5 9.5" stroke-width="1.4" opacity="0.65" />
           </svg>
-          <span>Period</span>
+          <span class="btn-label-sm">Period</span>
         </button>
 
         <!-- Built-in Indicators Menu Button (BB & MA/EMA) -->
@@ -97,6 +97,31 @@
             <polyline points="15 6 10.5 10 15 14" />
           </svg>
           <span>Replay</span>
+        </button>
+
+        <div class="v-divider"></div>
+
+        <!-- Paper Trading Account Button -->
+        <button id="btn-paper-account" class="tool-btn" title="Akun Simulasi Paper Trading, Spread & Posisi Aktif">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="4.5" width="15" height="11" rx="2" />
+            <path d="M13 10h4.5" />
+            <circle cx="13.5" cy="10" r="1" fill="currentColor" />
+          </svg>
+          <span id="btn-paper-label">Akun</span>
+          <i id="acct-live-dot" class="acct-live-dot hidden"></i>
+        </button>
+
+        <!-- Backtest Journal Drawer Toggle -->
+        <button id="btn-journal-toggle" class="tool-btn" title="Buka / Tutup Jurnal Backtest Trading">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3.5" y="3" width="13" height="14" rx="1.8" />
+            <line x1="6.5" y1="7" x2="13.5" y2="7" />
+            <line x1="6.5" y1="10.2" x2="13.5" y2="10.2" />
+            <line x1="6.5" y1="13.4" x2="10.5" y2="13.4" />
+          </svg>
+          <span>Jurnal</span>
+          <span id="journal-count-badge" class="count-pill hidden">0</span>
         </button>
       </div>
 
@@ -251,11 +276,28 @@
             </svg>
           </button>
 
-          <button class="side-btn short-tool" data-tool="short_rr" data-tooltip="Short Position (Sell RR + Simulasi Lot)" aria-label="Short Position">
+          <button class="side-btn short-tool" data-tool="short_rr" data-tooltip="Short Position (Alat Gambar RR)" aria-label="Short Position">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
               <rect x="3.5" y="3.5" width="13" height="6" fill="#f23645" fill-opacity="0.22" stroke="#f23645" />
               <rect x="3.5" y="9.5" width="13" height="7" fill="#089981" fill-opacity="0.28" stroke="#089981" />
               <polyline points="7.5 12 10 14.5 12.5 12" stroke="#f23645" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+
+          <div class="side-divider"></div>
+
+          <!-- Paper Trading Order Tools (Active ONLY when Simulasi Akun is ON) -->
+          <button id="btn-order-instant" class="side-btn order-tool order-locked" disabled data-tooltip="Instant Order Buy/Sell (Aktifkan Simulasi Akun dulu)" aria-label="Instant Order">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 2.5 4.5 11.2 9.8 11.2 9 17.5 15.5 8.8 10.2 8.8 11 2.5" />
+            </svg>
+          </button>
+
+          <button id="btn-order-pending" class="side-btn order-tool order-locked" disabled data-tooltip="Pending Order Limit/Stop (Aktifkan Simulasi Akun dulu)" aria-label="Pending Order">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="3" y1="10" x2="17" y2="10" stroke-dasharray="2.5 2.5" />
+              <polyline points="6.5 6.5 10 3.5 13.5 6.5" />
+              <polyline points="6.5 13.5 10 16.5 13.5 13.5" />
             </svg>
           </button>
         </div>
@@ -286,6 +328,8 @@
         </div>
       </aside>
 
+      <!-- Stage Column: Chart Stage + Collapsible Backtest Journal Drawer -->
+      <div class="stage-column">
       <!-- Chart Stage -->
       <section id="chart-stage" class="chart-stage">
         <div id="chart-container"></div>
@@ -456,12 +500,143 @@
           </button>
         </div>
 
+        <!-- Pending Order Placement Banner -->
+        <div id="pending-banner" class="pending-banner hidden">
+          <span id="pending-banner-text">Klik di grafik pada level harga untuk menaruh Pending Order</span>
+          <button id="btn-cancel-pending" class="cut-banner-cancel">Batal (Esc)</button>
+        </div>
+
+        <!-- Floating Instant Order Ticket Popover -->
+        <div id="instant-order-popover" class="order-popover" role="dialog" aria-label="Instant Order Market">
+          <div class="settings-header" style="padding:8px 12px;">
+            <h3 style="font-size:12.5px;">Instant Order (Market)</h3>
+            <button id="btn-close-instant" class="close-btn" aria-label="Tutup">&times;</button>
+          </div>
+          <div class="order-pop-body">
+            <div class="order-price-grid">
+              <button id="btn-exec-sell" class="exec-btn sell">
+                <small>SELL (Bid)</small>
+                <strong id="instant-bid-price">--</strong>
+              </button>
+              <button id="btn-exec-buy" class="exec-btn buy">
+                <small>BUY (Ask)</small>
+                <strong id="instant-ask-price">--</strong>
+              </button>
+            </div>
+            <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted);">
+              <span id="instant-spread-info">Spread: $0.25 (25 pts)</span>
+              <span id="instant-margin-info">Est. Margin: --</span>
+            </div>
+            <div class="ind-grid-3">
+              <label class="ind-field">
+                <span>Lot</span>
+                <input id="instant-lot" type="number" min="0.01" step="0.01" value="0.01" />
+              </label>
+              <label class="ind-field">
+                <span>SL (Opsional)</span>
+                <input id="instant-sl" type="number" step="0.1" placeholder="Harga SL" />
+              </label>
+              <label class="ind-field">
+                <span>TP (Opsional)</span>
+                <input id="instant-tp" type="number" step="0.1" placeholder="Harga TP" />
+              </label>
+            </div>
+            <label class="ind-field">
+              <span>Catatan (Opsional)</span>
+              <input id="instant-note" type="text" placeholder="Misal: Breakout London" style="height:26px; padding:0 6px; border:1px solid var(--border-color); border-radius:5px; background:var(--bg-subtle); color:var(--text-primary); font-size:11.5px; user-select:text;" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Floating Pending Order Popover -->
+        <div id="pending-order-popover" class="order-popover" role="dialog" aria-label="Pending Order Limit / Stop">
+          <div class="settings-header" style="padding:8px 12px;">
+            <h3 style="font-size:12.5px;">Pending Order (Limit / Stop)</h3>
+            <button id="btn-close-pending" class="close-btn" aria-label="Tutup">&times;</button>
+          </div>
+          <div class="order-pop-body">
+            <div class="pending-type-grid">
+              <button class="pend-type-btn active buy" data-ptype="BUY_LIMIT">Buy Limit</button>
+              <button class="pend-type-btn buy" data-ptype="BUY_STOP">Buy Stop</button>
+              <button class="pend-type-btn sell" data-ptype="SELL_LIMIT">Sell Limit</button>
+              <button class="pend-type-btn sell" data-ptype="SELL_STOP">Sell Stop</button>
+            </div>
+            <div class="ind-grid-3">
+              <label class="ind-field">
+                <span>Lot</span>
+                <input id="pending-lot" type="number" min="0.01" step="0.01" value="0.01" />
+              </label>
+              <label class="ind-field">
+                <span>Jarak SL ($)</span>
+                <input id="pending-sl-dist" type="number" min="0" step="0.5" value="5" />
+              </label>
+              <label class="ind-field">
+                <span>Jarak TP ($)</span>
+                <input id="pending-tp-dist" type="number" min="0" step="0.5" value="10" />
+              </label>
+            </div>
+            <label class="ind-field">
+              <span>Catatan (Opsional)</span>
+              <input id="pending-note" type="text" placeholder="Misal: Limit di OB H1" style="height:26px; padding:0 6px; border:1px solid var(--border-color); border-radius:5px; background:var(--bg-subtle); color:var(--text-primary); font-size:11.5px; user-select:text;" />
+            </label>
+            <button id="btn-place-pending-mode" class="tool-btn primary" style="justify-content:center; height:30px;">
+              Taruh Garis Pending di Grafik
+            </button>
+            <p class="hint-note">Setelah ditaruh, garis Entry, SL &amp; TP bisa digeser naik-turun langsung di grafik.</p>
+          </div>
+        </div>
+
         <!-- Loading Indicator -->
         <div id="loading-overlay" class="loading-overlay hidden">
           <div class="spinner"></div>
           <div id="loading-text" class="loading-text">Memuat data grafik...</div>
         </div>
       </section>
+
+      <!-- Collapsible Bottom Backtest Journal Drawer -->
+      <section id="journal-drawer" class="journal-drawer hidden" aria-label="Jurnal Backtest Trading">
+        <div class="journal-head">
+          <div class="journal-stats">
+            <span style="font-weight:700; font-size:12px;">Jurnal Backtest</span>
+            <span class="j-stat">Trade: <b id="j-stat-total">0</b></span>
+            <span class="j-stat">W/L: <b id="j-stat-wl">0 / 0</b></span>
+            <span class="j-stat">Win Rate: <b id="j-stat-wr">0.0%</b></span>
+            <span class="j-stat">Net P&amp;L: <b id="j-stat-pnl">$0.00 (0.0%)</b></span>
+            <span class="j-stat">PF: <b id="j-stat-pf">0.00</b></span>
+            <span class="j-stat">Max DD: <b id="j-stat-dd">0.0%</b></span>
+          </div>
+          <div class="journal-actions">
+            <button id="btn-export-journal-csv" class="tool-btn outline" style="height:25px; font-size:11px;">Export Jurnal CSV</button>
+            <button id="btn-reset-journal" class="tool-btn outline" style="height:25px; font-size:11px; color:var(--bear-text);">Reset Jurnal</button>
+            <button id="btn-close-journal" class="close-btn" aria-label="Tutup Jurnal">&times;</button>
+          </div>
+        </div>
+        <div class="journal-table-wrap">
+          <table class="journal-table">
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Tipe</th>
+                <th>TF</th>
+                <th>Waktu Entry</th>
+                <th>Waktu Exit</th>
+                <th>Entry</th>
+                <th>SL</th>
+                <th>TP</th>
+                <th>Lot</th>
+                <th>Hasil</th>
+                <th>P&amp;L ($)</th>
+                <th>Equity Akhir</th>
+                <th>Catatan</th>
+              </tr>
+            </thead>
+            <tbody id="journal-table-body">
+              <tr><td colspan="13" class="journal-empty">Belum ada riwayat trade. Aktifkan Simulasi Akun, pasang order, dan jalankan Bar Replay.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      </div>
     </main>
 
     <!-- ==================== ULTRA-THIN STATUS BAR ==================== -->
@@ -477,6 +652,97 @@
         <button id="btn-go-latest" class="status-link" title="Lompat ke candle paling akhir">Terbaru &rarr;</button>
       </div>
     </footer>
+  </div>
+
+  <!-- ==================== PAPER TRADING ACCOUNT PANEL ==================== -->
+  <div id="paper-backdrop" class="settings-backdrop"></div>
+  <div id="paper-panel" class="paper-panel" role="dialog" aria-label="Simulasi Akun Paper Trading">
+    <div class="settings-header">
+      <h3>Simulasi Akun (Paper Trading)</h3>
+      <button id="btn-close-paper" class="close-btn" aria-label="Tutup">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <line x1="5" y1="5" x2="15" y2="15" />
+          <line x1="15" y1="5" x2="5" y2="15" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="settings-body">
+      <div class="ind-card">
+        <label class="ind-title-check">
+          <input id="paper-enabled" type="checkbox" />
+          <span>Aktifkan Simulasi Akun</span>
+        </label>
+        <p class="hint-note">
+          Saat ON: tombol Instant &amp; Pending Order di sidebar kiri aktif, dan garis Bid/Ask tampil saat Bar Replay berjalan. Kotak Long/Short RR tetap murni alat gambar.
+        </p>
+      </div>
+
+      <!-- Live Account Summary -->
+      <div class="setting-section">
+        <span class="section-label">Ringkasan Akun Live</span>
+        <div class="paper-metrics-grid">
+          <div class="metric-box">
+            <span class="metric-label">Balance</span>
+            <span id="paper-val-balance" class="metric-val">$1,000.00</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Equity (Live)</span>
+            <span id="paper-val-equity" class="metric-val">$1,000.00</span>
+            <span id="paper-val-floating" class="metric-sub">Float: $0.00</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Margin Terpakai</span>
+            <span id="paper-val-margin" class="metric-val">$0.00</span>
+            <span id="paper-val-freemargin" class="metric-sub">Free: $1,000.00</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Total P&amp;L · Win Rate</span>
+            <span id="paper-val-pnl" class="metric-val">$0.00 (0.0%)</span>
+            <span id="paper-val-winrate" class="metric-sub">WR: 0.0% (0 trade)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Account & Spread Settings -->
+      <div class="setting-section">
+        <span class="section-label">Pengaturan Modal, Leverage &amp; Spread</span>
+        <div class="ind-grid-3">
+          <label class="ind-field">
+            <span>Modal Awal ($)</span>
+            <input id="paper-initial-equity" type="number" min="10" step="100" value="1000" />
+          </label>
+          <label class="ind-field">
+            <span>Leverage</span>
+            <select id="paper-leverage">
+              <option value="100">1:100</option>
+              <option value="500" selected>1:500</option>
+              <option value="1000">1:1000</option>
+            </select>
+          </label>
+          <label class="ind-field">
+            <span id="paper-spread-label">Spread ($ · 25p)</span>
+            <input id="paper-spread" type="number" min="0" step="0.05" value="0.25" />
+          </label>
+        </div>
+        <p class="hint-note">
+          Aturan realistis: <b>BUY</b> dibuka di Ask &amp; ditutup di Bid; <b>SELL</b> dibuka di Bid &amp; ditutup di Ask. Kontrak standar XAUUSD = 100 oz.
+        </p>
+      </div>
+
+      <!-- Active Open & Pending Positions List -->
+      <div class="setting-section">
+        <span class="section-label" id="paper-pos-header">Posisi Aktif &amp; Pending (0)</span>
+        <div id="paper-pos-list" class="pos-mini-list">
+          <div class="hint-note">Belum ada posisi terbuka atau pending order.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-footer">
+      <button id="btn-paper-open-journal" class="tool-btn outline" style="height:26px; font-size:11.5px;">Buka Jurnal</button>
+      <button id="btn-paper-reset" class="tool-btn outline" style="height:26px; font-size:11.5px; color:var(--bear-text);">Reset Akun</button>
+    </div>
   </div>
 
   <!-- ==================== INDICATORS POPOVER PANEL ==================== -->
@@ -812,6 +1078,7 @@
   <script src="./js/session-primitive.js"></script>
   <script src="./js/period-separator-primitive.js"></script>
   <script src="./js/indicators.js"></script>
+  <script src="./js/paper-trading.js"></script>
   <script src="./js/drawing-manager.js"></script>
   <script src="./js/app.js"></script>
 </body>
