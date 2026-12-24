@@ -461,19 +461,19 @@
 
     levels.forEach((lv, idx) => {
       const tr = document.createElement("tr");
-      const pctText = (lv.value * 100).toFixed(1).replace(/\.0$/, "") + "%";
 
       tr.innerHTML =
         `<td style="text-align:center;"><input type="checkbox" class="fib-chk-line" ${lv.enabled ? "checked" : ""} title="Tampilkan garis level" /></td>` +
-        `<td><div class="fib-ratio-wrap"><input type="number" step="0.001" class="fib-ratio-input" value="${lv.value}" /><span class="fib-pct-tag">${pctText}</span></div></td>` +
-        `<td style="text-align:center;"><input type="checkbox" class="fib-chk-label" ${lv.showLabel ? "checked" : ""} title="Tampilkan label angka pada level ini" /></td>` +
+        `<td><input type="number" step="0.001" class="fib-ratio-input" value="${lv.value}" /></td>` +
+        `<td style="text-align:center;"><input type="checkbox" class="fib-chk-label" ${lv.showLabel ? "checked" : ""} title="Tampilkan label pada level ini" /></td>` +
+        `<td style="text-align:center;"><input type="checkbox" class="fib-chk-price" ${lv.showPrice !== false ? "checked" : ""} title="Tampilkan angka harga di samping level" /></td>` +
         `<td><input type="color" class="fib-inp-color" value="${lv.color || "#2962ff"}" /></td>` +
         `<td style="text-align:center;"><button type="button" class="fib-del-row" title="Hapus level ini">&times;</button></td>`;
 
       const chkLine = tr.querySelector(".fib-chk-line");
       const inpRatio = tr.querySelector(".fib-ratio-input");
-      const pctSpan = tr.querySelector(".fib-pct-tag");
       const chkLabel = tr.querySelector(".fib-chk-label");
+      const chkPrice = tr.querySelector(".fib-chk-price");
       const inpColor = tr.querySelector(".fib-inp-color");
       const btnDel = tr.querySelector(".fib-del-row");
 
@@ -486,13 +486,17 @@
         const num = parseFloat(inpRatio.value);
         if (Number.isFinite(num)) {
           lv.value = num;
-          pctSpan.textContent = (num * 100).toFixed(1).replace(/\.0$/, "") + "%";
           persistFibChanges(sel);
         }
       });
 
       chkLabel.addEventListener("change", () => {
         lv.showLabel = chkLabel.checked;
+        persistFibChanges(sel);
+      });
+
+      chkPrice.addEventListener("change", () => {
+        lv.showPrice = chkPrice.checked;
         persistFibChanges(sel);
       });
 
@@ -2501,7 +2505,7 @@
     dom.btnFibAddLevel.addEventListener("click", () => {
       const sel = drawingManager && drawingManager.getSelected();
       if (!sel || sel.type !== "fib") return;
-      sel.fibLevels.push({ value: 2.0, enabled: true, showLabel: true, color: "#6366f1" });
+      sel.fibLevels.push({ value: 2.0, enabled: true, showLabel: true, showPrice: true, color: "#6366f1" });
       persistFibChanges(sel);
       renderFibChecklistRows(sel);
     });

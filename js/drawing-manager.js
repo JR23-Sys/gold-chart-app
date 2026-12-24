@@ -17,18 +17,18 @@
   "use strict";
 
   const DEFAULT_FIB_TEMPLATE = [
-    { value: 0, enabled: true, showLabel: true, color: "#787b86" },
-    { value: 0.236, enabled: true, showLabel: true, color: "#f23645" },
-    { value: 0.382, enabled: true, showLabel: true, color: "#f59e0b" },
-    { value: 0.5, enabled: true, showLabel: true, color: "#089981" },
-    { value: 0.618, enabled: true, showLabel: true, color: "#2962ff" },
-    { value: 0.786, enabled: true, showLabel: true, color: "#8b5cf6" },
-    { value: 1, enabled: true, showLabel: true, color: "#787b86" },
-    { value: 1.272, enabled: true, showLabel: true, color: "#0ea5e9" },
-    { value: 1.618, enabled: true, showLabel: true, color: "#ec4899" },
-    { value: 2.618, enabled: true, showLabel: true, color: "#f97316" },
-    { value: 3.618, enabled: true, showLabel: true, color: "#14b8a6" },
-    { value: 4.236, enabled: true, showLabel: true, color: "#e11d48" },
+    { value: 0, enabled: true, showLabel: true, showPrice: true, color: "#787b86" },
+    { value: 0.236, enabled: true, showLabel: true, showPrice: true, color: "#f23645" },
+    { value: 0.382, enabled: true, showLabel: true, showPrice: true, color: "#f59e0b" },
+    { value: 0.5, enabled: true, showLabel: true, showPrice: true, color: "#089981" },
+    { value: 0.618, enabled: true, showLabel: true, showPrice: true, color: "#2962ff" },
+    { value: 0.786, enabled: true, showLabel: true, showPrice: true, color: "#8b5cf6" },
+    { value: 1, enabled: true, showLabel: true, showPrice: true, color: "#787b86" },
+    { value: 1.272, enabled: true, showLabel: true, showPrice: true, color: "#0ea5e9" },
+    { value: 1.618, enabled: true, showLabel: true, showPrice: true, color: "#ec4899" },
+    { value: 2.618, enabled: true, showLabel: true, showPrice: true, color: "#f97316" },
+    { value: 3.618, enabled: true, showLabel: true, showPrice: true, color: "#14b8a6" },
+    { value: 4.236, enabled: true, showLabel: true, showPrice: true, color: "#e11d48" },
   ];
 
   function cloneFibTemplate(tpl) {
@@ -37,12 +37,13 @@
       value: Number(item.value),
       enabled: item.enabled !== false,
       showLabel: item.showLabel !== false,
+      showPrice: item.showPrice !== false,
       color: item.color || "#2962ff",
     }));
   }
 
   /**
-   * Normalize legacy Stage 3 Fib objects (`levels: [0, 0.236, ...]`) into Tahap 4 `fibLevels` objects.
+   * Normalize legacy Stage 3 Fib objects (`levels: [0, 0.236, ...]`) into Tahap 4+ `fibLevels` objects.
    */
   function normalizeFibLevels(obj, fallbackTemplate) {
     if (Array.isArray(obj.fibLevels) && obj.fibLevels.length > 0) {
@@ -50,6 +51,7 @@
         value: Number(lv.value),
         enabled: lv.enabled !== false,
         showLabel: lv.showLabel !== false,
+        showPrice: lv.showPrice !== false,
         color: lv.color || obj.color || "#2962ff",
       }));
     }
@@ -60,6 +62,7 @@
         value: Number(v),
         enabled: true,
         showLabel: showLbl,
+        showPrice: true,
         color: colorMap.get(Number(v)) || obj.color || "#2962ff",
       }));
     }
@@ -407,8 +410,10 @@
           if (lv.showLabel && obj.showLabels !== false) {
             ctx.fillStyle = lvCol;
             ctx.textAlign = "left";
-            const pctStr = (lv.value * 100).toFixed(1).replace(/\.0$/, "") + "%";
-            const txt = `${lv.value} (${pctStr}) · ${lvPrice.toFixed(2)}`;
+            const txt =
+              lv.showPrice !== false
+                ? `${lv.value} · ${lvPrice.toFixed(2)}`
+                : `${lv.value}`;
             ctx.fillText(txt, (lx + 4) * hpr, yBmp - 2 * vpr);
           }
         }
