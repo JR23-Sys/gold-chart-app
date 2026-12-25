@@ -1149,8 +1149,14 @@
           return;
         }
 
-        // Only intercept order controls/drags when Drawing tool is in cursor mode
-        if (ctx.activeDrawingTool && ctx.activeDrawingTool !== "cursor") return;
+        // Only intercept order controls/drags when Drawing tool is in cursor or crosshair select mode
+        if (
+          ctx.activeDrawingTool &&
+          ctx.activeDrawingTool !== "cursor" &&
+          ctx.activeDrawingTool !== "crosshair"
+        ) {
+          return;
+        }
 
         const hit = this._hitTestOrderControl(pt.x, pt.y, e.pointerType === "touch");
         if (!hit) return;
@@ -1210,7 +1216,11 @@
         // Hover cursor hint for desktop mouse
         if (e.pointerType === "mouse" && !this._pendingPlacement) {
           const ctx = this._getContext();
-          if (ctx && !ctx.isCutMode && (!ctx.activeDrawingTool || ctx.activeDrawingTool === "cursor")) {
+          const isSelectMode =
+            !ctx.activeDrawingTool ||
+            ctx.activeDrawingTool === "cursor" ||
+            ctx.activeDrawingTool === "crosshair";
+          if (ctx && !ctx.isCutMode && isSelectMode) {
             const hit = this._hitTestOrderControl(pt.x, pt.y, false);
             if (hit) {
               el.style.cursor = hit.type === "action" ? "pointer" : "ns-resize";

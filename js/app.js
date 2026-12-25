@@ -34,6 +34,7 @@
       contractSize: 100,
       equity: 1000,
       leverage: 500,
+      pointerMode: "crosshair",
       fibTemplate: GoldDrawingManager.cloneFibTemplate(
         GoldDrawingManager.DEFAULT_FIB_TEMPLATE
       ),
@@ -42,7 +43,11 @@
         hline: 2,
         rect: 1,
         fib: 1,
+        three_line_box: 2,
       },
+      rectTemplates: [],
+      tlbTemplates: [],
+      tlbDefaults: { ...GoldDrawingManager.DEFAULT_THREE_LINE_DEFAULTS },
       indicators: GoldIndicators.normalizeConfig(null),
       colors: {
         upColor: "#089981",
@@ -82,6 +87,7 @@
     trendline: "Trendline",
     hline: "Horizontal Line",
     rect: "Kotak Zona",
+    three_line_box: "3-Line Box",
     fib: "Fibonacci",
     text: "Catatan Teks",
     long_rr: "Long RR (Buy)",
@@ -141,6 +147,17 @@
         ...def.drawingLineWidths,
         ...(parsed.drawingLineWidths || {}),
       },
+      rectTemplates: Array.isArray(parsed.rectTemplates)
+        ? deepClone(parsed.rectTemplates)
+        : [],
+      tlbTemplates: Array.isArray(parsed.tlbTemplates)
+        ? deepClone(parsed.tlbTemplates)
+        : [],
+      tlbDefaults: {
+        ...def.tlbDefaults,
+        ...(parsed.tlbDefaults || {}),
+      },
+      pointerMode: parsed.pointerMode === "cursor" ? "cursor" : "crosshair",
       indicators: GoldIndicators.normalizeConfig(parsed.indicators),
     };
   }
@@ -323,13 +340,40 @@
     dom.rngSessOpacity = document.getElementById("range-sess-opacity");
     dom.valSessOpacity = document.getElementById("val-sess-opacity");
 
-    // Selected-Object Floating Toolbar
+    // Selected-Object Floating Toolbar & Pre-Draw Template Strip
+    dom.toolTplBar = document.getElementById("tool-tpl-bar");
+    dom.toolTplTitle = document.getElementById("tool-tpl-title");
+    dom.toolTplSelect = document.getElementById("tool-tpl-select");
+
     dom.selectionBar = document.getElementById("selection-bar");
     dom.selTypeLabel = document.getElementById("sel-type-label");
     dom.selColorInput = document.getElementById("sel-color-input");
+    dom.selFillControls = document.getElementById("sel-fill-controls");
+    dom.selFillColor = document.getElementById("sel-fill-color");
+    dom.selFillAlpha = document.getElementById("sel-fill-alpha");
     dom.selWidthControls = document.getElementById("sel-width-controls");
     dom.selLineWidth = document.getElementById("sel-line-width");
+    dom.selTplControls = document.getElementById("sel-tpl-controls");
+    dom.selTplSelect = document.getElementById("sel-tpl-select");
+    dom.selTplSave = document.getElementById("sel-tpl-save");
+    dom.selTplDelete = document.getElementById("sel-tpl-delete");
+    dom.selTlbControls = document.getElementById("sel-tlb-controls");
+    dom.selTlbLabels = document.getElementById("sel-tlb-labels");
+    dom.selTlbEdit = document.getElementById("sel-tlb-edit");
     dom.selFibControls = document.getElementById("sel-fib-controls");
+
+    // 3-Line Box Label Modal
+    dom.tlbModalBackdrop = document.getElementById("tlb-modal-backdrop");
+    dom.btnCloseTlbModal = document.getElementById("btn-close-tlb-modal");
+    dom.tlbChkTop = document.getElementById("tlb-chk-top");
+    dom.tlbInpTop = document.getElementById("tlb-inp-top");
+    dom.tlbChkMid = document.getElementById("tlb-chk-mid");
+    dom.tlbInpMid = document.getElementById("tlb-inp-mid");
+    dom.tlbChkBot = document.getElementById("tlb-chk-bot");
+    dom.tlbInpBot = document.getElementById("tlb-inp-bot");
+    dom.tlbChkSaveDefault = document.getElementById("tlb-chk-save-default");
+    dom.btnTlbReset = document.getElementById("btn-tlb-reset");
+    dom.btnTlbDone = document.getElementById("btn-tlb-done");
     dom.selFibLabels = document.getElementById("sel-fib-labels");
     dom.selFibEditLevels = document.getElementById("sel-fib-edit-levels");
     dom.selTextControls = document.getElementById("sel-text-controls");
@@ -679,6 +723,8 @@
      ======================================================================== */
   function getChartThemeOptions() {
     const isDark = settings.theme === "dark";
+    const curTool = drawingManager ? drawingManager.getTool() : settings.pointerMode;
+    const showCrosshair = replay.selectingCut || curTool !== "cursor";
     return {
       layout: {
         background: {
@@ -698,13 +744,17 @@
       crosshair: {
         mode: LightweightCharts.CrosshairMode.Normal,
         vertLine: {
-          color: isDark ? "rgba(178, 181, 190, 0.35)" : "rgba(74, 82, 100, 0.3)",
+          visible: showCrosshair,
+          labelVisible: showCrosshair,
+          color: isDark ? "rgba(178, 181, 190, 0.42)" : "rgba(74, 82, 100, 0.36)",
           width: 1,
           style: LightweightCharts.LineStyle.Dashed,
           labelBackgroundColor: isDark ? "#2a2e39" : "#1e222d",
         },
         horzLine: {
-          color: isDark ? "rgba(178, 181, 190, 0.35)" : "rgba(74, 82, 100, 0.3)",
+          visible: showCrosshair,
+          labelVisible: showCrosshair,
+          color: isDark ? "rgba(178, 181, 190, 0.42)" : "rgba(74, 82, 100, 0.36)",
           width: 1,
           style: LightweightCharts.LineStyle.Dashed,
           labelBackgroundColor: isDark ? "#2a2e39" : "#1e222d",
@@ -815,12 +865,14 @@
     drawingManager = new GoldDrawingManager.DrawingManager({
       container: dom.chartContainer,
       theme: settings.theme,
+      pointerMode: settings.pointerMode,
       riskUsd: settings.riskUsd,
       contractSize: settings.contractSize,
       leverage: settings.leverage,
       equity: settings.equity,
       fibTemplate: settings.fibTemplate,
       lineWidths: settings.drawingLineWidths,
+      tlbDefaults: settings.tlbDefaults,
       getContext: () => ({
         activeResampled,
         timeframe: settings.timeframe,
@@ -855,6 +907,7 @@
     chart.subscribeCrosshairMove(handleCrosshairMove);
     chart.subscribeClick(handleChartClick);
     initPriceScaleTouchHandler();
+    initTouchCrosshairHandler();
 
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver((entries) => {
@@ -1088,6 +1141,162 @@
     el.addEventListener("touchcancel", endTouch, { passive: false, capture: true });
   }
 
+  /**
+   * iPad / Touch Crosshair Sync:
+   * In Crosshair mode, tapping or sliding a single finger on empty chart space
+   * positions Lightweight Charts' crosshair + right price tag + bottom time tag
+   * passively without blocking native horizontal pan or 2-finger pinch zoom.
+   */
+  function initTouchCrosshairHandler() {
+    const el = dom.chartContainer;
+    if (!el || !chart) return;
+
+    function syncTouchCrosshair(e) {
+      if (!e.touches || e.touches.length !== 1) return;
+      if (!drawingManager || drawingManager.getTool() !== "crosshair") return;
+      if (!mainSeries || !activeResampled || activeResampled.candles.length === 0) return;
+
+      const t = e.touches[0];
+      const rect = el.getBoundingClientRect();
+      const lx = t.clientX - rect.left;
+      const ly = t.clientY - rect.top;
+
+      // Ignore right price scale strip & bottom time axis
+      let psW = 72;
+      try {
+        const w = chart.priceScale("right").width();
+        if (Number.isFinite(w) && w > 0) psW = Math.max(70, w + 10);
+      } catch (_) {}
+      if (lx < 0 || lx > rect.width - psW || ly < 0 || ly > rect.height - 26) return;
+
+      const price = mainSeries.coordinateToPrice(ly);
+      const logical = chart.timeScale().coordinateToLogical(lx);
+      if (price === null || !Number.isFinite(price) || logical === null || !Number.isFinite(logical)) return;
+
+      const candles = activeResampled.candles;
+      const idx = Math.max(0, Math.min(candles.length - 1, Math.round(logical)));
+      const barTime = candles[idx].time;
+      if (typeof chart.setCrosshairPosition === "function") {
+        chart.setCrosshairPosition(price, barTime, mainSeries);
+      }
+    }
+
+    el.addEventListener("touchstart", syncTouchCrosshair, { passive: true });
+    el.addEventListener("touchmove", syncTouchCrosshair, { passive: true });
+  }
+
+  function applyCrosshairOptions() {
+    if (!chart) return;
+    const isDark = settings.theme === "dark";
+    const curTool = drawingManager ? drawingManager.getTool() : settings.pointerMode;
+    const showCrosshair = replay.selectingCut || curTool !== "cursor";
+    chart.applyOptions({
+      crosshair: {
+        mode: LightweightCharts.CrosshairMode.Normal,
+        vertLine: {
+          visible: showCrosshair,
+          labelVisible: showCrosshair,
+          color: isDark ? "rgba(178, 181, 190, 0.42)" : "rgba(74, 82, 100, 0.36)",
+          width: 1,
+          style: LightweightCharts.LineStyle.Dashed,
+          labelBackgroundColor: isDark ? "#2a2e39" : "#1e222d",
+        },
+        horzLine: {
+          visible: showCrosshair,
+          labelVisible: showCrosshair,
+          color: isDark ? "rgba(178, 181, 190, 0.42)" : "rgba(74, 82, 100, 0.36)",
+          width: 1,
+          style: LightweightCharts.LineStyle.Dashed,
+          labelBackgroundColor: isDark ? "#2a2e39" : "#1e222d",
+        },
+      },
+    });
+    if (!showCrosshair && typeof chart.clearCrosshairPosition === "function") {
+      chart.clearCrosshairPosition();
+    }
+  }
+
+  /* ========================================================================
+     Named Templates (Rectangle & 3-Line Box) & 3-Line Box Label Modal
+     ======================================================================== */
+  function getTemplateListForType(toolType) {
+    return toolType === "three_line_box" ? settings.tlbTemplates : settings.rectTemplates;
+  }
+
+  function populateTemplateSelect(selectEl, toolType, activeTemplateName, defaultLabel) {
+    const list = getTemplateListForType(toolType);
+    selectEl.innerHTML = "";
+    const defOpt = document.createElement("option");
+    defOpt.value = "";
+    defOpt.textContent = defaultLabel || "Pilih Template...";
+    selectEl.appendChild(defOpt);
+
+    let matchedId = "";
+    list.forEach((tpl) => {
+      const opt = document.createElement("option");
+      opt.value = tpl.id;
+      opt.textContent = tpl.name;
+      selectEl.appendChild(opt);
+      if (activeTemplateName && tpl.name === activeTemplateName) {
+        matchedId = tpl.id;
+      }
+    });
+    selectEl.value = matchedId;
+    return matchedId;
+  }
+
+  function refreshToolTemplateStrip(activeTool) {
+    const isBoxTool = activeTool === "rect" || activeTool === "three_line_box";
+    if (!isBoxTool || replay.selectingCut) {
+      dom.toolTplBar.classList.add("hidden");
+      return;
+    }
+    const list = getTemplateListForType(activeTool);
+    if (list.length === 0) {
+      dom.toolTplBar.classList.add("hidden");
+      return;
+    }
+    dom.toolTplTitle.textContent =
+      activeTool === "three_line_box" ? "Template 3-Line:" : "Template Kotak:";
+    populateTemplateSelect(dom.toolTplSelect, activeTool, "", "Default");
+    dom.toolTplBar.classList.remove("hidden");
+  }
+
+  function openTlbLabelModal() {
+    const sel = drawingManager && drawingManager.getSelected();
+    if (!sel || sel.type !== "three_line_box") return;
+    dom.tlbChkTop.checked = sel.showTopLabel !== false;
+    dom.tlbInpTop.value = sel.topLabel !== undefined ? sel.topLabel : "High";
+    dom.tlbChkMid.checked = sel.showMidLabel !== false;
+    dom.tlbInpMid.value = sel.midLabel !== undefined ? sel.midLabel : "Middle";
+    dom.tlbChkBot.checked = sel.showBotLabel !== false;
+    dom.tlbInpBot.value = sel.botLabel !== undefined ? sel.botLabel : "Low";
+    dom.tlbModalBackdrop.classList.add("open");
+  }
+
+  function closeTlbLabelModal() {
+    dom.tlbModalBackdrop.classList.remove("open");
+  }
+
+  function applyTlbModalLive() {
+    const sel = drawingManager && drawingManager.getSelected();
+    if (!sel || sel.type !== "three_line_box") return;
+    const patch = {
+      showTopLabel: dom.tlbChkTop.checked,
+      topLabel: dom.tlbInpTop.value,
+      showMidLabel: dom.tlbChkMid.checked,
+      midLabel: dom.tlbInpMid.value,
+      showBotLabel: dom.tlbChkBot.checked,
+      botLabel: dom.tlbInpBot.value,
+    };
+    drawingManager.updateSelected(patch);
+    if (dom.tlbChkSaveDefault.checked) {
+      settings.tlbDefaults = { ...settings.tlbDefaults, ...patch };
+      saveSettings();
+      drawingManager.setConfig({ tlbDefaults: settings.tlbDefaults });
+    }
+  }
+
   /* ========================================================================
      Selected-Object Popup Toolbar
      ======================================================================== */
@@ -1095,7 +1304,13 @@
     dom.sidebarTools.forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.tool === activeTool);
     });
+    if (activeTool === "cursor" || activeTool === "crosshair") {
+      settings.pointerMode = activeTool;
+      saveSettings();
+    }
     dom.chartContainer.style.cursor = activeTool !== "cursor" ? "crosshair" : "";
+    applyCrosshairOptions();
+    refreshToolTemplateStrip(activeTool);
   }
 
   function renderSelectionToolbar(obj) {
@@ -1106,14 +1321,45 @@
       return;
     }
 
+    dom.toolTplBar.classList.add("hidden");
     dom.selectionBar.classList.remove("hidden");
     dom.selTypeLabel.textContent = TOOL_LABELS[obj.type] || "Objek";
     dom.selColorInput.value = obj.color || "#2962ff";
+
+    const isBoxObj = obj.type === "rect" || obj.type === "three_line_box";
+    dom.selFillControls.classList.toggle("hidden", !isBoxObj);
+    dom.selTplControls.classList.toggle("hidden", !isBoxObj);
+    dom.selTlbControls.classList.toggle("hidden", obj.type !== "three_line_box");
+
+    if (isBoxObj) {
+      dom.selFillColor.value = obj.fillColor || obj.color || "#2962ff";
+      const curAlpha = typeof obj.fillAlpha === "number" ? obj.fillAlpha : obj.type === "three_line_box" ? 0.08 : 0.14;
+      // Match nearest option in select
+      const opts = [0, 0.08, 0.14, 0.22, 0.35];
+      let nearest = opts[0];
+      for (const o of opts) {
+        if (Math.abs(o - curAlpha) < Math.abs(nearest - curAlpha)) nearest = o;
+      }
+      dom.selFillAlpha.value = String(nearest);
+
+      const matchedId = populateTemplateSelect(
+        dom.selTplSelect,
+        obj.type,
+        obj.templateName || "",
+        "Pilih Template..."
+      );
+      dom.selTplDelete.disabled = !matchedId;
+    }
+
+    if (obj.type === "three_line_box") {
+      dom.selTlbLabels.checked = obj.showLabels !== false;
+    }
 
     const supportsWidth =
       obj.type === "trendline" ||
       obj.type === "hline" ||
       obj.type === "rect" ||
+      obj.type === "three_line_box" ||
       obj.type === "fib";
     dom.selWidthControls.classList.toggle("hidden", !supportsWidth);
     if (supportsWidth) {
@@ -1459,7 +1705,10 @@
             equity: settings.equity,
             fibTemplate: settings.fibTemplate,
             lineWidths: settings.drawingLineWidths,
+            tlbDefaults: settings.tlbDefaults,
+            pointerMode: settings.pointerMode,
           });
+          drawingManager.setTool(settings.pointerMode);
           drawingManager.setDrawings(loadedDrawings);
           saveDrawingsToStorage(loadedDrawings);
         }
@@ -1663,11 +1912,12 @@
     if (enable) {
       pauseReplay();
       if (drawingManager) {
-        drawingManager.setTool("cursor");
+        drawingManager.setTool(drawingManager.getPointerMode());
         drawingManager.selectById(null);
       }
     }
     replay.selectingCut = Boolean(enable);
+    applyCrosshairOptions();
     syncUiState();
   }
 
@@ -2513,7 +2763,21 @@
 
     // Selected-Object Popup Controls
     dom.selColorInput.addEventListener("input", () => {
-      if (drawingManager) drawingManager.updateSelected({ color: dom.selColorInput.value });
+      if (!drawingManager) return;
+      const sel = drawingManager.getSelected();
+      if (!sel) return;
+      drawingManager.updateSelected({ color: dom.selColorInput.value });
+    });
+
+    dom.selFillColor.addEventListener("input", () => {
+      if (drawingManager) drawingManager.updateSelected({ fillColor: dom.selFillColor.value });
+    });
+
+    dom.selFillAlpha.addEventListener("change", () => {
+      const a = parseFloat(dom.selFillAlpha.value);
+      if (Number.isFinite(a) && drawingManager) {
+        drawingManager.updateSelected({ fillAlpha: a });
+      }
     });
 
     dom.selLineWidth.addEventListener("change", () => {
@@ -2527,6 +2791,177 @@
         drawingManager.setConfig({ lineWidths: settings.drawingLineWidths });
       }
       drawingManager.updateSelected({ lineWidth: lw });
+    });
+
+    // Named Templates for Rectangle & 3-Line Box
+    dom.selTplSelect.addEventListener("change", () => {
+      const sel = drawingManager && drawingManager.getSelected();
+      if (!sel) return;
+      const tplId = dom.selTplSelect.value;
+      dom.selTplDelete.disabled = !tplId;
+      if (!tplId) return;
+      const list = getTemplateListForType(sel.type);
+      const tpl = list.find((t) => t.id === tplId);
+      if (!tpl) return;
+
+      const patch = {
+        color: tpl.color,
+        fillColor: tpl.fillColor || tpl.color,
+        fillAlpha: typeof tpl.fillAlpha === "number" ? tpl.fillAlpha : 0.14,
+        lineWidth: Number(tpl.lineWidth) || 1,
+        templateName: tpl.name,
+      };
+      if (sel.type === "three_line_box") {
+        patch.showLabels = tpl.showLabels !== false;
+        patch.topLabel = tpl.topLabel !== undefined ? tpl.topLabel : "High";
+        patch.midLabel = tpl.midLabel !== undefined ? tpl.midLabel : "Middle";
+        patch.botLabel = tpl.botLabel !== undefined ? tpl.botLabel : "Low";
+        patch.showTopLabel = tpl.showTopLabel !== false;
+        patch.showMidLabel = tpl.showMidLabel !== false;
+        patch.showBotLabel = tpl.showBotLabel !== false;
+        drawingManager.setConfig({ tlbDefaults: patch });
+      } else {
+        drawingManager.setConfig({ rectDefaultStyle: patch });
+      }
+      drawingManager.updateSelected(patch);
+      showToast(`Template "${tpl.name}" diterapkan.`, "success");
+    });
+
+    dom.selTplSave.addEventListener("click", () => {
+      const sel = drawingManager && drawingManager.getSelected();
+      if (!sel || (sel.type !== "rect" && sel.type !== "three_line_box")) return;
+      const isTlb = sel.type === "three_line_box";
+      openModal({
+        title: isTlb ? "Simpan Template 3-Line Box" : "Simpan Template Kotak",
+        desc: "Beri nama template gaya ini (warna tepi, isi, transparansi & ketebalan garis):",
+        inputValue: sel.templateName || "",
+        inputPlaceholder: isTlb ? "Misal: Asian Range / Dealing Range" : "Misal: Supply H1 / Demand M15",
+        okLabel: "Simpan Template",
+        showInput: true,
+        onConfirm: (rawName) => {
+          const name = String(rawName || "").trim();
+          if (!name) return;
+          const list = getTemplateListForType(sel.type);
+          const existing = list.find((t) => t.name.toLowerCase() === name.toLowerCase());
+          const entry = {
+            id: existing ? existing.id : "tpl_" + Date.now().toString(36),
+            name,
+            color: sel.color || "#2962ff",
+            fillColor: sel.fillColor || sel.color || "#2962ff",
+            fillAlpha: typeof sel.fillAlpha === "number" ? sel.fillAlpha : isTlb ? 0.08 : 0.14,
+            lineWidth: Number(sel.lineWidth) || (isTlb ? 2 : 1),
+          };
+          if (isTlb) {
+            entry.showLabels = sel.showLabels !== false;
+            entry.topLabel = sel.topLabel !== undefined ? sel.topLabel : "High";
+            entry.midLabel = sel.midLabel !== undefined ? sel.midLabel : "Middle";
+            entry.botLabel = sel.botLabel !== undefined ? sel.botLabel : "Low";
+            entry.showTopLabel = sel.showTopLabel !== false;
+            entry.showMidLabel = sel.showMidLabel !== false;
+            entry.showBotLabel = sel.showBotLabel !== false;
+            drawingManager.setConfig({ tlbDefaults: { ...entry, templateName: name } });
+          } else {
+            drawingManager.setConfig({ rectDefaultStyle: { ...entry, templateName: name } });
+          }
+
+          if (existing) {
+            Object.assign(existing, entry);
+          } else {
+            list.push(entry);
+          }
+          saveSettings();
+          drawingManager.updateSelected({ templateName: name });
+          showToast(`Template "${name}" berhasil disimpan.`, "success");
+        },
+      });
+    });
+
+    dom.selTplDelete.addEventListener("click", () => {
+      const sel = drawingManager && drawingManager.getSelected();
+      if (!sel) return;
+      const tplId = dom.selTplSelect.value;
+      if (!tplId) return;
+      const list = getTemplateListForType(sel.type);
+      const idx = list.findIndex((t) => t.id === tplId);
+      if (idx === -1) return;
+      const removed = list.splice(idx, 1)[0];
+      saveSettings();
+      if (sel.templateName === removed.name) {
+        drawingManager.updateSelected({ templateName: "" });
+      } else {
+        renderSelectionToolbar(sel);
+      }
+      showToast(`Template "${removed.name}" dihapus.`);
+    });
+
+    // Pre-draw template picker when Rectangle / 3-Line Box tool is selected
+    dom.toolTplSelect.addEventListener("change", () => {
+      if (!drawingManager) return;
+      const tool = drawingManager.getTool();
+      const tplId = dom.toolTplSelect.value;
+      if (tool === "rect") {
+        if (!tplId) {
+          drawingManager.setConfig({
+            rectDefaultStyle: {
+              color: "#2962ff",
+              fillColor: "#2962ff",
+              fillAlpha: 0.14,
+              lineWidth: settings.drawingLineWidths.rect || 1,
+              templateName: "",
+            },
+          });
+          return;
+        }
+        const tpl = settings.rectTemplates.find((t) => t.id === tplId);
+        if (tpl) {
+          drawingManager.setConfig({
+            rectDefaultStyle: {
+              color: tpl.color,
+              fillColor: tpl.fillColor || tpl.color,
+              fillAlpha: tpl.fillAlpha,
+              lineWidth: tpl.lineWidth,
+              templateName: tpl.name,
+            },
+          });
+        }
+      } else if (tool === "three_line_box") {
+        if (!tplId) {
+          drawingManager.setConfig({ tlbDefaults: { ...settings.tlbDefaults, templateName: "" } });
+          return;
+        }
+        const tpl = settings.tlbTemplates.find((t) => t.id === tplId);
+        if (tpl) {
+          drawingManager.setConfig({ tlbDefaults: { ...tpl, templateName: tpl.name } });
+        }
+      }
+    });
+
+    // 3-Line Box Label Controls & Modal
+    dom.selTlbLabels.addEventListener("change", () => {
+      if (drawingManager) {
+        drawingManager.updateSelected({ showLabels: dom.selTlbLabels.checked });
+      }
+    });
+    dom.selTlbEdit.addEventListener("click", () => openTlbLabelModal());
+    dom.btnCloseTlbModal.addEventListener("click", closeTlbLabelModal);
+    dom.btnTlbDone.addEventListener("click", closeTlbLabelModal);
+    dom.tlbModalBackdrop.addEventListener("click", (e) => {
+      if (e.target === dom.tlbModalBackdrop) closeTlbLabelModal();
+    });
+    [dom.tlbChkTop, dom.tlbChkMid, dom.tlbChkBot].forEach((chk) => {
+      chk.addEventListener("change", applyTlbModalLive);
+    });
+    [dom.tlbInpTop, dom.tlbInpMid, dom.tlbInpBot].forEach((inp) => {
+      inp.addEventListener("input", applyTlbModalLive);
+    });
+    dom.btnTlbReset.addEventListener("click", () => {
+      dom.tlbChkTop.checked = true;
+      dom.tlbInpTop.value = "High";
+      dom.tlbChkMid.checked = true;
+      dom.tlbInpMid.value = "Middle";
+      dom.tlbChkBot.checked = true;
+      dom.tlbInpBot.value = "Low";
+      applyTlbModalLive();
     });
 
     dom.selFibLabels.addEventListener("change", () => {
@@ -2742,6 +3177,10 @@
           closeFibChecklistModal();
           return;
         }
+        if (dom.tlbModalBackdrop.classList.contains("open")) {
+          closeTlbLabelModal();
+          return;
+        }
         if (modalState) {
           closeModal();
           return;
@@ -2751,8 +3190,11 @@
         closeOrderPopovers();
         togglePaperPanel(false);
         if (drawingManager) {
-          if (!drawingManager.cancelActiveDraft() && drawingManager.getTool() !== "cursor") {
-            drawingManager.setTool("cursor");
+          if (
+            !drawingManager.cancelActiveDraft() &&
+            !GoldDrawingManager.isSelectTool(drawingManager.getTool())
+          ) {
+            drawingManager.setTool(drawingManager.getPointerMode());
           } else {
             drawingManager.selectById(null);
           }
@@ -2903,6 +3345,7 @@
     cacheDom();
     initChart();
     renderIndicatorSlotsUi();
+    syncToolButtons(settings.pointerMode);
     syncUiState();
     updatePaperUi();
     bindEvents();

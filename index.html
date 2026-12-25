@@ -218,9 +218,19 @@
       <!-- Slim Left Drawing Toolbar -->
       <aside class="left-sidebar" aria-label="Toolbar Gambar & Risk-to-Reward">
         <div class="side-group">
-          <button class="side-btn active" data-tool="cursor" data-tooltip="Cursor / Pilih & Geser" aria-label="Cursor">
+          <button class="side-btn" data-tool="cursor" data-tooltip="Cursor / Pilih & Geser" aria-label="Cursor">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
               <path d="M5 3.5l10 6.2-4.6 1.2-2.2 4.6L5 3.5z" />
+            </svg>
+          </button>
+
+          <button class="side-btn active" data-tool="crosshair" data-tooltip="Crosshair (Garis Silang + Pilih & Geser)" aria-label="Crosshair">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <line x1="10" y1="2.5" x2="10" y2="7.5" />
+              <line x1="10" y1="12.5" x2="10" y2="17.5" />
+              <line x1="2.5" y1="10" x2="7.5" y2="10" />
+              <line x1="12.5" y1="10" x2="17.5" y2="10" />
+              <circle cx="10" cy="10" r="1.2" fill="currentColor" />
             </svg>
           </button>
 
@@ -246,6 +256,15 @@
               <rect x="3.5" y="5.5" width="13" height="9" rx="1" fill="currentColor" fill-opacity="0.14" />
               <circle cx="3.5" cy="5.5" r="1.4" fill="var(--bg-surface)" />
               <circle cx="16.5" cy="14.5" r="1.4" fill="var(--bg-surface)" />
+            </svg>
+          </button>
+
+          <button class="side-btn" data-tool="three_line_box" data-tooltip="3-Line Box (Top / Middle / Low)" aria-label="3-Line Box">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+              <rect x="3.5" y="4.5" width="13" height="11" rx="0.8" fill="currentColor" fill-opacity="0.1" stroke="none" />
+              <line x1="3.5" y1="4.5" x2="16.5" y2="4.5" />
+              <line x1="3.5" y1="10" x2="16.5" y2="10" stroke-dasharray="2.5 2" />
+              <line x1="3.5" y1="15.5" x2="16.5" y2="15.5" />
             </svg>
           </button>
 
@@ -350,16 +369,37 @@
           <div id="indicator-legend" class="indicator-legend hidden"></div>
         </div>
 
+        <!-- Pre-Draw Active Tool Template Picker Strip (for Rectangle & 3-Line Box) -->
+        <div id="tool-tpl-bar" class="tool-tpl-bar hidden">
+          <span id="tool-tpl-title" style="color:var(--accent);">Template Kotak:</span>
+          <select id="tool-tpl-select" class="rp-select" aria-label="Pilih Template Sebelum Menggambar">
+            <option value="">Default</option>
+          </select>
+        </div>
+
         <!-- Floating Selected-Object Properties Popup -->
         <div id="selection-bar" class="selection-bar hidden" role="toolbar" aria-label="Opsi Objek Terpilih">
           <span id="sel-type-label" class="sel-tag">Objek</span>
 
-          <!-- Color Picker -->
-          <div class="sel-group" title="Ganti warna objek">
-            <input id="sel-color-input" type="color" value="#2962ff" aria-label="Warna Objek" />
+          <!-- Line / Border Color Picker -->
+          <div class="sel-group" title="Ganti warna garis / tepi">
+            <input id="sel-color-input" type="color" value="#2962ff" aria-label="Warna Garis" />
           </div>
 
-          <!-- Line Width Selector (Trendline, H-Line, Rectangle, Fibonacci) -->
+          <!-- Fill Color & Opacity (Rectangle & 3-Line Box) -->
+          <div id="sel-fill-controls" class="sel-group hidden">
+            <span class="sel-mini-label">Isi</span>
+            <input id="sel-fill-color" type="color" value="#2962ff" title="Warna isi transparan" aria-label="Warna Isi" />
+            <select id="sel-fill-alpha" class="rp-select" title="Transparansi warna isi" aria-label="Transparansi Isi">
+              <option value="0">0%</option>
+              <option value="0.08">8%</option>
+              <option value="0.14">14%</option>
+              <option value="0.22">22%</option>
+              <option value="0.35">35%</option>
+            </select>
+          </div>
+
+          <!-- Line Width Selector (Trendline, H-Line, Rectangle, 3-Line Box, Fibonacci) -->
           <div id="sel-width-controls" class="sel-group hidden" title="Ketebalan garis objek">
             <select id="sel-line-width" class="rp-select" aria-label="Ketebalan Garis">
               <option value="1">1px</option>
@@ -367,6 +407,24 @@
               <option value="3">3px</option>
               <option value="4">4px</option>
             </select>
+          </div>
+
+          <!-- Named Template Controls (Rectangle & 3-Line Box) -->
+          <div id="sel-tpl-controls" class="sel-group hidden">
+            <select id="sel-tpl-select" class="rp-select" title="Pilih template gaya tersimpan" aria-label="Pilih Template">
+              <option value="">Pilih Template...</option>
+            </select>
+            <button id="sel-tpl-save" class="rp-btn" title="Simpan gaya kotak ini sebagai template bernama">Save Template</button>
+            <button id="sel-tpl-delete" class="rp-btn icon-only exit-btn" title="Hapus template yang sedang dipilih" disabled aria-label="Hapus Template">&times;</button>
+          </div>
+
+          <!-- 3-Line Box Label Controls -->
+          <div id="sel-tlb-controls" class="sel-group hidden">
+            <label class="sel-check" title="Tampilkan atau sembunyikan semua label garis">
+              <input id="sel-tlb-labels" type="checkbox" checked />
+              <span>Label</span>
+            </label>
+            <button id="sel-tlb-edit" class="rp-btn active" title="Ubah nama & tampil/sembunyi label Atas, Tengah, Bawah">Atur Label</button>
           </div>
 
           <!-- Fibonacci Specific Controls -->
@@ -1061,6 +1119,41 @@
           </label>
           <button id="btn-fib-done" class="tool-btn primary" style="height:28px;">Selesai</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 3-LINE BOX LABEL SETTINGS MODAL ==================== -->
+  <div id="tlb-modal-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Pengaturan Label 3-Line Box">
+    <div class="modal-card" style="max-width:360px;">
+      <div class="settings-header">
+        <h3>Pengaturan Label 3-Line Box</h3>
+        <button id="btn-close-tlb-modal" class="close-btn" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="modal-body" style="gap:10px;">
+        <div class="tlb-row">
+          <span class="tlb-row-tag">Atas (100%)</span>
+          <input id="tlb-chk-top" type="checkbox" checked title="Tampilkan label atas" />
+          <input id="tlb-inp-top" class="modal-input" style="height:28px; font-size:12px;" type="text" value="High" placeholder="Label garis atas" />
+        </div>
+        <div class="tlb-row">
+          <span class="tlb-row-tag">Tengah (50%)</span>
+          <input id="tlb-chk-mid" type="checkbox" checked title="Tampilkan label tengah" />
+          <input id="tlb-inp-mid" class="modal-input" style="height:28px; font-size:12px;" type="text" value="Middle" placeholder="Label garis tengah" />
+        </div>
+        <div class="tlb-row">
+          <span class="tlb-row-tag">Bawah (0%)</span>
+          <input id="tlb-chk-bot" type="checkbox" checked title="Tampilkan label bawah" />
+          <input id="tlb-inp-bot" class="modal-input" style="height:28px; font-size:12px;" type="text" value="Low" placeholder="Label garis bawah" />
+        </div>
+        <label class="sel-check" style="margin-top:2px;">
+          <input id="tlb-chk-save-default" type="checkbox" checked />
+          <span>Simpan sebagai default 3-Line Box baru</span>
+        </label>
+      </div>
+      <div class="modal-actions" style="justify-content:space-between;">
+        <button id="btn-tlb-reset" class="tool-btn outline" style="height:28px; font-size:11.5px;">Reset Default</button>
+        <button id="btn-tlb-done" class="tool-btn primary" style="height:28px;">Selesai</button>
       </div>
     </div>
   </div>

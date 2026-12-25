@@ -31,6 +31,24 @@
     { value: 4.236, enabled: true, showLabel: true, showPrice: true, color: "#e11d48" },
   ];
 
+  const DEFAULT_THREE_LINE_DEFAULTS = {
+    color: "#2962ff",
+    fillColor: "#2962ff",
+    fillAlpha: 0.08,
+    lineWidth: 2,
+    showLabels: true,
+    topLabel: "High",
+    midLabel: "Middle",
+    botLabel: "Low",
+    showTopLabel: true,
+    showMidLabel: true,
+    showBotLabel: true,
+  };
+
+  function isSelectTool(tool) {
+    return tool === "cursor" || tool === "crosshair";
+  }
+
   function cloneFibTemplate(tpl) {
     const src = Array.isArray(tpl) && tpl.length > 0 ? tpl : DEFAULT_FIB_TEMPLATE;
     return src.map((item) => ({
@@ -320,23 +338,143 @@
         const rx = Math.max(x1, x2);
         const ty = Math.min(y1, y2);
         const by = Math.max(y1, y2);
-        const col = obj.color || "#2962ff";
+        const borderCol = obj.color || "#2962ff";
+        const fillCol = obj.fillColor || borderCol;
+        const fillAlpha = typeof obj.fillAlpha === "number" ? obj.fillAlpha : 0.14;
         const rectLw = Number(obj.lineWidth) > 0 ? Number(obj.lineWidth) : 1;
 
         ctx.save();
-        ctx.fillStyle = hexToRgba(col, obj.fillAlpha || 0.14);
-        ctx.fillRect(lx * hpr, ty * vpr, Math.max(1, (rx - lx) * hpr), Math.max(1, (by - ty) * vpr));
-        ctx.strokeStyle = col;
+        if (fillAlpha > 0) {
+          ctx.fillStyle = hexToRgba(fillCol, fillAlpha);
+          ctx.fillRect(lx * hpr, ty * vpr, Math.max(1, (rx - lx) * hpr), Math.max(1, (by - ty) * vpr));
+        }
+        ctx.strokeStyle = borderCol;
         ctx.lineWidth = Math.max(1, rectLw * hpr);
         if (isPrev) ctx.setLineDash([4 * hpr, 3 * hpr]);
         ctx.strokeRect(lx * hpr, ty * vpr, Math.max(1, (rx - lx) * hpr), Math.max(1, (by - ty) * vpr));
+
+        // Optional clean template/zone label in top-left inside the box
+        if (obj.templateName && rx - lx >= 28 && by - ty >= 16) {
+          const fontSize = Math.round(10.5 * vpr);
+          ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+          ctx.fillStyle = borderCol;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "top";
+          ctx.fillText(obj.templateName, (lx + 5) * hpr, (ty + 4) * vpr);
+        }
         ctx.restore();
 
         if (isSel || isPrev) {
-          this._drawHandle(ctx, x1, y1, hpr, vpr, col);
-          this._drawHandle(ctx, x2, y2, hpr, vpr, col);
-          this._drawHandle(ctx, x1, y2, hpr, vpr, col);
-          this._drawHandle(ctx, x2, y1, hpr, vpr, col);
+          this._drawHandle(ctx, x1, y1, hpr, vpr, borderCol);
+          this._drawHandle(ctx, x2, y2, hpr, vpr, borderCol);
+          this._drawHandle(ctx, x1, y2, hpr, vpr, borderCol);
+          this._drawHandle(ctx, x2, y1, hpr, vpr, borderCol);
+        }
+        return;
+      }
+
+      if (obj.type === "three_line_box") {
+        const x1 = m._utcToX(obj.p1.utcSec, metrics);
+        const y1 = m.priceToY(obj.p1.price);
+        const x2 = m._utcToX(obj.p2.utcSec, metrics);
+        const y2 = m.priceToY(obj.p2.price);
+        if (x1 === null || y1 === null || x2 === null || y2 === null) return;
+
+        const lx = Math.min(x1, x2);
+        const rx = Math.max(x1, x2);
+        const topPrice = Math.max(obj.p1.price, obj.p2.price);
+        const botPrice = Math.min(obj.p1.price, obj.p2.price);
+        const midPrice = (topPrice + botPrice) * 0.5;
+
+        const yTop = m.priceToY(topPrice);
+        const yMid = m.priceToY(midPrice);
+        const yBot = m.priceToY(botPrice);
+        if (yTop === null || yMid === null || yBot === null) return;
+
+        const lineCol = obj.color || "#2962ff";
+        const fillCol = obj.fillColor || lineCol;
+        const fillAlpha = typeof obj.fillAlpha === "number" ? obj.fillAlpha : 0.08;
+        const lw = Number(obj.lineWidth) > 0 ? Number(obj.lineWidth) : 2;
+        const boxW = Math.max(1, (rx - lx) * hpr);
+
+        ctx.save();
+        // Soft translucent zone background
+        if (fillAlpha > 0) {
+          ctx.fillStyle = hexToRgba(fillCol, fillAlpha);
+          ctx.fillRect(lx * hpr, yTop * vpr, boxW, Math.max(1, (yBot - yTop) * vpr));
+        }
+
+        // Ultra-subtle side guides only while selected/drawing to clarify horizontal bounds
+        if (isSel || isPrev) {
+          ctx.strokeStyle = hexToRgba(lineCol, 0.3);
+          ctx.lineWidth = Math.max(1, 1 * hpr);
+          ctx.setLineDash([3 * hpr, 3 * hpr]);
+          ctx.beginPath();
+          ctx.moveTo(lx * hpr, yTop * vpr);
+          ctx.lineTo(lx * hpr, yBot * vpr);
+          ctx.moveTo(rx * hpr, yTop * vpr);
+          ctx.lineTo(rx * hpr, yBot * vpr);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // 3 Horizontal Lines: Top (100%), Middle (50%), Bottom (0%)
+        ctx.strokeStyle = lineCol;
+        ctx.lineWidth = Math.max(1, lw * hpr);
+
+        const yTopBmp = Math.round(yTop * vpr) + 0.5;
+        const yMidBmp = Math.round(yMid * vpr) + 0.5;
+        const yBotBmp = Math.round(yBot * vpr) + 0.5;
+
+        // Top line (solid)
+        ctx.setLineDash(isPrev ? [4 * hpr, 3 * hpr] : []);
+        ctx.beginPath();
+        ctx.moveTo(lx * hpr, yTopBmp);
+        ctx.lineTo(rx * hpr, yTopBmp);
+        ctx.stroke();
+
+        // Middle line (clean dashed)
+        ctx.setLineDash([5 * hpr, 4 * hpr]);
+        ctx.beginPath();
+        ctx.moveTo(lx * hpr, yMidBmp);
+        ctx.lineTo(rx * hpr, yMidBmp);
+        ctx.stroke();
+
+        // Bottom line (solid)
+        ctx.setLineDash(isPrev ? [4 * hpr, 3 * hpr] : []);
+        ctx.beginPath();
+        ctx.moveTo(lx * hpr, yBotBmp);
+        ctx.lineTo(rx * hpr, yBotBmp);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Custom per-line labels
+        if (obj.showLabels !== false) {
+          const fontSize = Math.round(10.5 * vpr);
+          ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+          ctx.fillStyle = lineCol;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "bottom";
+          const tx = (lx + 5) * hpr;
+
+          if (obj.showTopLabel !== false && obj.topLabel) {
+            ctx.fillText(obj.topLabel, tx, yTopBmp - 3 * vpr);
+          }
+          if (obj.showMidLabel !== false && obj.midLabel) {
+            ctx.fillText(obj.midLabel, tx, yMidBmp - 3 * vpr);
+          }
+          if (obj.showBotLabel !== false && obj.botLabel) {
+            ctx.textBaseline = "top";
+            ctx.fillText(obj.botLabel, tx, yBotBmp + 3 * vpr);
+          }
+        }
+        ctx.restore();
+
+        if (isSel || isPrev) {
+          this._drawHandle(ctx, x1, y1, hpr, vpr, lineCol);
+          this._drawHandle(ctx, x2, y2, hpr, vpr, lineCol);
+          this._drawHandle(ctx, x1, y2, hpr, vpr, lineCol);
+          this._drawHandle(ctx, x2, y1, hpr, vpr, lineCol);
         }
         return;
       }
@@ -625,7 +763,8 @@
 
       this._drawings = [];
       this._selectedId = null;
-      this._activeTool = "cursor";
+      this._pointerMode = opts.pointerMode === "cursor" ? "cursor" : "crosshair";
+      this._activeTool = this._pointerMode;
       this._theme = opts.theme || "light";
       this._riskUsd = typeof opts.riskUsd === "number" ? opts.riskUsd : 50;
       this._contractSize = typeof opts.contractSize === "number" ? opts.contractSize : 100;
@@ -633,8 +772,17 @@
       this._equity = typeof opts.equity === "number" ? opts.equity : 1000;
       this._fibTemplate = cloneFibTemplate(opts.fibTemplate);
       this._lineWidths = Object.assign(
-        { trendline: 2, hline: 2, rect: 1, fib: 1 },
+        { trendline: 2, hline: 2, rect: 1, fib: 1, three_line_box: 2 },
         opts.lineWidths || {}
+      );
+      this._rectDefaultStyle = Object.assign(
+        { color: "#2962ff", fillColor: "#2962ff", fillAlpha: 0.14, lineWidth: 1, templateName: "" },
+        opts.rectDefaultStyle || {}
+      );
+      this._tlbDefaults = Object.assign(
+        {},
+        DEFAULT_THREE_LINE_DEFAULTS,
+        opts.tlbDefaults || {}
       );
 
       this._previewObj = null;
@@ -700,15 +848,32 @@
       if (cfg.lineWidths && typeof cfg.lineWidths === "object") {
         this._lineWidths = Object.assign({}, this._lineWidths, cfg.lineWidths);
       }
+      if (cfg.rectDefaultStyle && typeof cfg.rectDefaultStyle === "object") {
+        this._rectDefaultStyle = Object.assign({}, this._rectDefaultStyle, cfg.rectDefaultStyle);
+      }
+      if (cfg.tlbDefaults && typeof cfg.tlbDefaults === "object") {
+        this._tlbDefaults = Object.assign({}, this._tlbDefaults, cfg.tlbDefaults);
+      }
+      if (cfg.pointerMode === "cursor" || cfg.pointerMode === "crosshair") {
+        this._pointerMode = cfg.pointerMode;
+      }
       this.redraw();
     }
 
     setTool(tool) {
-      this._activeTool = tool || "cursor";
+      const next = tool || this._pointerMode;
+      if (isSelectTool(next)) {
+        this._pointerMode = next;
+      }
+      this._activeTool = next;
       this._cancelDraft();
-      if (this._activeTool !== "cursor") this.selectById(null);
+      if (!isSelectTool(this._activeTool)) this.selectById(null);
       this._onToolChange(this._activeTool);
       this.redraw();
+    }
+
+    getPointerMode() {
+      return this._pointerMode;
     }
 
     getTool() {
@@ -896,7 +1061,7 @@
         const y2 = this.priceToY(obj.p2.price);
         if (x1 !== null && y1 !== null && Math.hypot(px - x1, py - y1) <= hr) return "p1";
         if (x2 !== null && y2 !== null && Math.hypot(px - x2, py - y2) <= hr) return "p2";
-      } else if (obj.type === "rect") {
+      } else if (obj.type === "rect" || obj.type === "three_line_box") {
         const x1 = this._utcToX(obj.p1.utcSec, metrics);
         const y1 = this.priceToY(obj.p1.price);
         const x2 = this._utcToX(obj.p2.utcSec, metrics);
@@ -947,7 +1112,7 @@
         if (x1 !== null && y1 !== null && x2 !== null && y2 !== null) {
           if (distToSegment(px, py, x1, y1, x2, y2) <= lr) return "move";
         }
-      } else if (obj.type === "rect") {
+      } else if (obj.type === "rect" || obj.type === "three_line_box") {
         const x1 = this._utcToX(obj.p1.utcSec, metrics);
         const y1 = this.priceToY(obj.p1.price);
         const x2 = this._utcToX(obj.p2.utcSec, metrics);
@@ -1076,7 +1241,7 @@
         const price = this.yToPrice(pt.y);
         if (utcSec === null || price === null) return;
 
-        if (this._activeTool === "cursor") {
+        if (isSelectTool(this._activeTool)) {
           const hit = this._hitTest(pt.x, pt.y, e.pointerType === "touch");
           if (hit) {
             e.stopPropagation();
@@ -1192,8 +1357,27 @@
           base.lineWidth = Number(this._lineWidths.trendline) || 2;
         }
         if (this._activeTool === "rect") {
-          base.fillAlpha = 0.14;
-          base.lineWidth = Number(this._lineWidths.rect) || 1;
+          const rStyle = this._rectDefaultStyle || {};
+          base.color = rStyle.color || "#2962ff";
+          base.fillColor = rStyle.fillColor || base.color;
+          base.fillAlpha = typeof rStyle.fillAlpha === "number" ? rStyle.fillAlpha : 0.14;
+          base.lineWidth = Number(rStyle.lineWidth) || Number(this._lineWidths.rect) || 1;
+          base.templateName = rStyle.templateName || "";
+        }
+        if (this._activeTool === "three_line_box") {
+          const d = this._tlbDefaults || DEFAULT_THREE_LINE_DEFAULTS;
+          base.color = d.color || "#2962ff";
+          base.fillColor = d.fillColor || base.color;
+          base.fillAlpha = typeof d.fillAlpha === "number" ? d.fillAlpha : 0.08;
+          base.lineWidth = Number(d.lineWidth) || Number(this._lineWidths.three_line_box) || 2;
+          base.showLabels = d.showLabels !== false;
+          base.topLabel = typeof d.topLabel === "string" ? d.topLabel : "High";
+          base.midLabel = typeof d.midLabel === "string" ? d.midLabel : "Middle";
+          base.botLabel = typeof d.botLabel === "string" ? d.botLabel : "Low";
+          base.showTopLabel = d.showTopLabel !== false;
+          base.showMidLabel = d.showMidLabel !== false;
+          base.showBotLabel = d.showBotLabel !== false;
+          base.templateName = d.templateName || "";
         }
         if (this._activeTool === "fib") {
           base.fibLevels = cloneFibTemplate(this._fibTemplate);
@@ -1209,7 +1393,7 @@
       const onPointerMove = (e) => {
         const pt = this._getLocalCoords(e);
 
-        if (this._activeTool === "cursor" && !this._dragState && e.pointerType === "mouse") {
+        if (isSelectTool(this._activeTool) && !this._dragState && e.pointerType === "mouse") {
           const ctx = this._getContext();
           if (ctx && !ctx.isCutMode) {
             const hit = this._hitTest(pt.x, pt.y, false);
@@ -1223,7 +1407,7 @@
                   ? "move"
                   : "grab";
             } else {
-              el.style.cursor = "";
+              el.style.cursor = this._activeTool === "crosshair" ? "crosshair" : "";
             }
           }
         }
@@ -1308,7 +1492,7 @@
       };
 
       const onDblClick = (e) => {
-        if (this._activeTool !== "cursor") return;
+        if (!isSelectTool(this._activeTool)) return;
         const pt = this._getLocalCoords(e);
         const hit = this._hitTest(pt.x, pt.y, false);
         if (hit && hit.obj.type === "text" && this._requestTextInput) {
@@ -1331,8 +1515,8 @@
     _commitNewDrawing(obj) {
       this._drawings.push(obj);
       this._selectedId = obj.id;
-      this._activeTool = "cursor";
-      this._onToolChange("cursor");
+      this._activeTool = this._pointerMode;
+      this._onToolChange(this._pointerMode);
       this._onChange(this.getDrawings());
       this._onSelect(obj);
       this.redraw();
@@ -1360,7 +1544,7 @@
           obj.p1 = { utcSec: snap.p1.utcSec + dUtc, price: Math.round((snap.p1.price + dPrice) * 100) / 100 };
           obj.p2 = { utcSec: snap.p2.utcSec + dUtc, price: Math.round((snap.p2.price + dPrice) * 100) / 100 };
         }
-      } else if (obj.type === "rect") {
+      } else if (obj.type === "rect" || obj.type === "three_line_box") {
         if (ds.handle === "p1") obj.p1 = { utcSec, price };
         else if (ds.handle === "p2") obj.p2 = { utcSec, price };
         else if (ds.handle === "p1x_p2y") { obj.p1.utcSec = utcSec; obj.p2.price = price; }
@@ -1403,7 +1587,9 @@
     DrawingManager,
     calcRRMetrics,
     DEFAULT_FIB_TEMPLATE,
+    DEFAULT_THREE_LINE_DEFAULTS,
     cloneFibTemplate,
     normalizeFibLevels,
+    isSelectTool,
   };
 })(window);

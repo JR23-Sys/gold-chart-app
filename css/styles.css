@@ -436,7 +436,7 @@ input {
 .side-btn {
   position: relative;
   width: 32px;
-  height: 32px;
+  height: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -446,6 +446,18 @@ input {
   color: var(--text-secondary);
   cursor: pointer;
   transition: background 0.12s, color 0.12s;
+}
+
+@media (max-height: 790px) {
+  .side-btn {
+    height: 27px;
+  }
+  .side-group {
+    gap: 2px;
+  }
+  .side-divider {
+    margin: 3px 0;
+  }
 }
 
 .side-btn:hover {
@@ -2191,6 +2203,57 @@ input[type="color"]::-webkit-color-swatch {
   text-align: center;
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.sel-mini-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* Pre-draw Active Tool Template Picker Strip */
+.tool-tpl-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 27;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-popover);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .tool-tpl-bar {
+  background: rgba(24, 28, 39, 0.95);
+}
+
+.tool-tpl-bar.hidden {
+  display: none;
+}
+
+/* 3-Line Box Label Settings Modal Rows */
+.tlb-row {
+  display: grid;
+  grid-template-columns: 74px 24px 1fr;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.tlb-row-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
 }
 
 /* ==========================================================================
