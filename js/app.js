@@ -1758,11 +1758,17 @@
     return res;
   }
 
-  function renderActiveTimeframe(resetToLatest, keepExactVisibleRange) {
+  function renderActiveTimeframe(
+    resetToLatest,
+    keepExactVisibleRange,
+    explicitLogicalRange = null,
+    explicitTimeRange = null,
+    explicitPriceRange = null
+  ) {
     if (!rawDataset || !chart || !mainSeries) return;
 
     const prevRange = keepExactVisibleRange
-      ? chart.timeScale().getVisibleLogicalRange()
+      ? (explicitLogicalRange || chart.timeScale().getVisibleLogicalRange())
       : null;
 
     let anchorTime = null;
@@ -1818,7 +1824,22 @@
     const total = displayRes.candles.length;
     if (total > 0) {
       if (keepExactVisibleRange && prevRange) {
-        chart.timeScale().setVisibleLogicalRange(prevRange);
+        chart.timeScale().setVisibleLogicalRange({
+          from: prevRange.from,
+          to: prevRange.to,
+        });
+        if (explicitPriceRange) {
+          try {
+            const ps = chart.priceScale("right");
+            if (typeof ps.setVisibleRange === "function") {
+              ps.setVisibleRange(explicitPriceRange);
+            }
+          } catch (_) {}
+        }
+      } else if (keepExactVisibleRange && explicitTimeRange) {
+        try {
+          chart.timeScale().setVisibleRange(explicitTimeRange);
+        } catch (_) {}
       } else {
         const defaultBars =
           settings.timeframe === "D1"
@@ -2454,21 +2475,46 @@
       });
     });
 
-    // Chart type toggle
-    dom.btnCandle.addEventListener("click", () => {
-      if (settings.chartType === "candlestick") return;
-      settings.chartType = "candlestick";
+    // Chart type toggle — simpan rentang horizontal (dan skala harga manual bila aktif)
+    // SEBELUM createMainSeries() menghapus series lama agar posisi chart tidak loncat ke ujung kanan.
+    const switchChartType = (nextType) => {
+      if (settings.chartType === nextType) return;
+      let savedLogicalRange = null;
+      let savedTimeRange = null;
+      let savedPriceRange = null;
+      if (chart) {
+        try {
+          const lr = chart.timeScale().getVisibleLogicalRange();
+          if (lr && Number.isFinite(lr.from) && Number.isFinite(lr.to)) {
+            savedLogicalRange = { from: lr.from, to: lr.to };
+          }
+        } catch (_) {}
+        try {
+          const tr = chart.timeScale().getVisibleRange();
+          if (tr && tr.from != null && tr.to != null) {
+            savedTimeRange = { from: tr.from, to: tr.to };
+          }
+        } catch (_) {}
+        try {
+          const ps = chart.priceScale("right");
+          const opts = typeof ps.options === "function" ? ps.options() : null;
+          if (opts && opts.autoScale === false && typeof ps.getVisibleRange === "function") {
+            const pr = ps.getVisibleRange();
+            if (pr && Number.isFinite(pr.from) && Number.isFinite(pr.to)) {
+              savedPriceRange = { from: pr.from, to: pr.to };
+            }
+          }
+        } catch (_) {}
+      }
+
+      settings.chartType = nextType;
       saveSettings();
       createMainSeries();
-      renderActiveTimeframe(false, true);
-    });
-    dom.btnLine.addEventListener("click", () => {
-      if (settings.chartType === "line") return;
-      settings.chartType = "line";
-      saveSettings();
-      createMainSeries();
-      renderActiveTimeframe(false, true);
-    });
+      renderActiveTimeframe(false, true, savedLogicalRange, savedTimeRange, savedPriceRange);
+    };
+
+    dom.btnCandle.addEventListener("click", () => switchChartType("candlestick"));
+    dom.btnLine.addEventListener("click", () => switchChartType("line"));
 
     // Session highlight toggle
     dom.btnSession.addEventListener("click", () => {
