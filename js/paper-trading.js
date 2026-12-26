@@ -410,11 +410,20 @@
       this._dragState = null; // { posId, role }
       this._activePointerId = null;
       this._activePointers = new Set();
+      this._mirrors = new Set();
 
       // Pending placement mode (clicking chart places pending order)
       this._pendingPlacement = null; // { orderType, lot, slDist, tpDist, note }
 
       this._bindPointerEvents();
+    }
+
+    addMirror(mirror) {
+      if (mirror) this._mirrors.add(mirror);
+    }
+
+    removeMirror(mirror) {
+      if (mirror) this._mirrors.delete(mirror);
     }
 
     /* ---------- Lightweight Charts v5 Primitive Hooks ---------- */
@@ -470,6 +479,9 @@
 
     redraw() {
       if (this._requestUpdate) this._requestUpdate();
+      if (this._mirrors && this._mirrors.size > 0) {
+        this._mirrors.forEach((m) => m.redrawLocal());
+      }
     }
 
     priceToY(price) {
@@ -1263,8 +1275,323 @@
     }
   }
 
+  /* ========================================================================
+     Secondary Pane Mirror Primitive (Split View Sync for Bid/Ask & Orders)
+     ======================================================================== */
+  class PaperTradingMirror {
+    constructor(master, options) {
+      const opts = options || {};
+      this._master = master;
+      this._container = opts.container;
+      this._getContext = opts.getContext;
+      this._onActivate = opts.onActivate || (() => {});
+
+      this._chart = null;
+      this._series = null;
+      this._requestUpdate = null;
+      this._hitBoxes = [];
+      this._dragState = null;
+      this._activePointerId = null;
+      this._activePointers = new Set();
+      this._paneView = new PaperOrderPaneView(this);
+
+      if (master && typeof master.addMirror === "function") {
+        master.addMirror(this);
+      }
+      this._bindPointerEvents();
+    }
+
+    get _state() {
+      return this._master._state;
+    }
+
+    get _theme() {
+      return this._master._theme;
+    }
+
+    calcFloatingPnl(pos, bid, ask) {
+      return this._master.calcFloatingPnl(pos, bid, ask);
+    }
+
+    attached(param) {
+      this._chart = param.chart;
+      this._series = param.series;
+      this._requestUpdate = param.requestUpdate || null;
+      this.redrawLocal();
+    }
+
+    detached() {
+      this._chart = null;
+      this._series = null;
+      this._requestUpdate = null;
+    }
+
+    updateAllViews() {}
+
+    paneViews() {
+      return [this._paneView];
+    }
+
+    priceAxisViews() {
+      if (!this._series || !this._state.enabled) return [];
+      const views = [];
+      const ctx = this._getContext();
+      if (ctx && ctx.isReplayActive && Number.isFinite(ctx.bidPrice)) {
+        const bid = ctx.bidPrice;
+        const ask = round2(bid + this._state.spread);
+        views.push(new PaperPriceAxisView(this._series, ask, "Ask", "#f23645", "#ffffff"));
+        views.push(new PaperPriceAxisView(this._series, bid, "Bid", "#2962ff", "#ffffff"));
+      }
+      for (const pos of this._state.positions) {
+        const entryCol =
+          pos.status === "OPEN"
+            ? pos.direction === "BUY"
+              ? "#089981"
+              : "#f23645"
+            : "#d97706";
+        views.push(new PaperPriceAxisView(this._series, pos.entryPrice, "", entryCol, "#ffffff"));
+        if (pos.sl !== null) {
+          views.push(new PaperPriceAxisView(this._series, pos.sl, "SL", "#dc2626", "#ffffff"));
+        }
+        if (pos.tp !== null) {
+          views.push(new PaperPriceAxisView(this._series, pos.tp, "TP", "#059669", "#ffffff"));
+        }
+      }
+      return views;
+    }
+
+    redrawLocal() {
+      if (this._requestUpdate) this._requestUpdate();
+      if (!this._rafPending && typeof requestAnimationFrame === "function") {
+        this._rafPending = true;
+        requestAnimationFrame(() => {
+          this._rafPending = false;
+          if (this._requestUpdate) this._requestUpdate();
+        });
+      }
+    }
+
+    priceToY(price) {
+      if (!this._series || !Number.isFinite(price)) return null;
+      return this._series.priceToCoordinate(price);
+    }
+
+    yToPrice(py) {
+      if (!this._series) return null;
+      const p = this._series.coordinateToPrice(py);
+      return p !== null && Number.isFinite(p) ? round2(p) : null;
+    }
+
+    _getLocalCoords(e) {
+      const rect = this._container.getBoundingClientRect();
+      return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+        width: rect.width,
+        height: rect.height,
+      };
+    }
+
+    _setChartNavEnabled(enabled) {
+      if (!this._chart) return;
+      this._chart.applyOptions({
+        handleScroll: {
+          mouseWheel: true,
+          pressedMouseMove: enabled,
+          horzTouchDrag: enabled,
+          vertTouchDrag: false,
+        },
+      });
+    }
+
+    _hitTestOrderControl(px, py, isTouch) {
+      const pad = isTouch ? 6 : 2;
+      for (let i = this._hitBoxes.length - 1; i >= 0; i--) {
+        const hb = this._hitBoxes[i];
+        if (hb.type !== "action") continue;
+        if (px >= hb.x - pad && px <= hb.x + hb.w + pad && py >= hb.y - pad && py <= hb.y + hb.h + pad) {
+          return hb;
+        }
+      }
+      for (let i = this._hitBoxes.length - 1; i >= 0; i--) {
+        const hb = this._hitBoxes[i];
+        if (hb.type !== "drag_pill") continue;
+        if (px >= hb.x - pad && px <= hb.x + hb.w + pad && py >= hb.y - pad && py <= hb.y + hb.h + pad) {
+          return hb;
+        }
+      }
+      const tol = isTouch ? 12 : 6;
+      for (let i = this._state.positions.length - 1; i >= 0; i--) {
+        const pos = this._state.positions[i];
+        if (pos.sl !== null) {
+          const ySl = this.priceToY(pos.sl);
+          if (ySl !== null && Math.abs(py - ySl) <= tol) return { type: "drag_line", role: "sl", posId: pos.id };
+        }
+        if (pos.tp !== null) {
+          const yTp = this.priceToY(pos.tp);
+          if (yTp !== null && Math.abs(py - yTp) <= tol) return { type: "drag_line", role: "tp", posId: pos.id };
+        }
+        if (pos.status === "PENDING") {
+          const yEn = this.priceToY(pos.entryPrice);
+          if (yEn !== null && Math.abs(py - yEn) <= tol) return { type: "drag_line", role: "entry", posId: pos.id };
+        }
+      }
+      return null;
+    }
+
+    _bindPointerEvents() {
+      const el = this._container;
+      if (!el) return;
+
+      const onPointerDown = (e) => {
+        if (!this._state.enabled) return;
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+        this._activePointers.add(e.pointerId);
+        if (this._activePointers.size > 1) {
+          if (this._dragState) {
+            this._dragState = null;
+            this._setChartNavEnabled(true);
+          }
+          return;
+        }
+
+        const ctx = this._getContext();
+        this._onActivate();
+        if (!ctx || ctx.isCutMode) return;
+
+        const pt = this._getLocalCoords(e);
+        const priceAxisW =
+          this._chart && this._chart.priceScale
+            ? Math.max(72, (this._chart.priceScale("right").width() || 60) + 8)
+            : 72;
+        if (pt.x > pt.width - priceAxisW || pt.y > pt.height - 26) return;
+
+        if (this._master._pendingPlacement) {
+          const price = this.yToPrice(pt.y);
+          if (price !== null) {
+            e.stopPropagation();
+            e.preventDefault();
+            this._master.placePendingOrder({
+              ...this._master._pendingPlacement,
+              entryPrice: price,
+            });
+          }
+          return;
+        }
+
+        if (
+          ctx.activeDrawingTool &&
+          ctx.activeDrawingTool !== "cursor" &&
+          ctx.activeDrawingTool !== "crosshair"
+        ) {
+          return;
+        }
+
+        const hit = this._hitTestOrderControl(pt.x, pt.y, e.pointerType === "touch");
+        if (!hit) return;
+
+        e.stopPropagation();
+        e.preventDefault();
+
+        if (hit.type === "action") {
+          this._master._handleInlineAction(hit);
+          return;
+        }
+
+        this._activePointerId = e.pointerId;
+        this._dragState = { posId: hit.posId, role: hit.role };
+        this._setChartNavEnabled(false);
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      };
+
+      const onPointerMove = (e) => {
+        if (!this._state.enabled) return;
+        const pt = this._getLocalCoords(e);
+
+        if (this._dragState && e.pointerId === this._activePointerId) {
+          e.stopPropagation();
+          e.preventDefault();
+          const newPrice = this.yToPrice(pt.y);
+          if (newPrice === null) return;
+          const pos = this._state.positions.find((p) => p.id === this._dragState.posId);
+          if (!pos) return;
+          const isBuy = pos.direction === "BUY";
+          const minGap = 0.05;
+
+          if (this._dragState.role === "sl") {
+            pos.sl = round2(isBuy ? Math.min(pos.entryPrice - minGap, newPrice) : Math.max(pos.entryPrice + minGap, newPrice));
+          } else if (this._dragState.role === "tp") {
+            pos.tp = round2(isBuy ? Math.max(pos.entryPrice + minGap, newPrice) : Math.min(pos.entryPrice - minGap, newPrice));
+          } else if (this._dragState.role === "entry" && pos.status === "PENDING") {
+            const delta = round2(newPrice - pos.entryPrice);
+            pos.entryPrice = newPrice;
+            if (pos.sl !== null) pos.sl = round2(pos.sl + delta);
+            if (pos.tp !== null) pos.tp = round2(pos.tp + delta);
+            const ctx = this._getContext();
+            if (ctx && Number.isFinite(ctx.bidPrice)) {
+              const ask = round2(ctx.bidPrice + this._state.spread);
+              pos.orderType = isBuy
+                ? pos.entryPrice <= ask ? "BUY_LIMIT" : "BUY_STOP"
+                : pos.entryPrice >= ctx.bidPrice ? "SELL_LIMIT" : "SELL_STOP";
+            }
+          }
+          this._master.redraw();
+          return;
+        }
+
+        if (
+          e.pointerType === "mouse" &&
+          !this._master._pendingPlacement &&
+          pt.x >= 0 &&
+          pt.x <= pt.width &&
+          pt.y >= 0 &&
+          pt.y <= pt.height
+        ) {
+          const ctx = this._getContext();
+          const isSelectMode =
+            !ctx.activeDrawingTool ||
+            ctx.activeDrawingTool === "cursor" ||
+            ctx.activeDrawingTool === "crosshair";
+          if (ctx && !ctx.isCutMode && isSelectMode) {
+            const hit = this._hitTestOrderControl(pt.x, pt.y, false);
+            if (hit) {
+              el.style.cursor = hit.type === "action" ? "pointer" : "ns-resize";
+            }
+          }
+        }
+      };
+
+      const onPointerUp = (e) => {
+        this._activePointers.delete(e.pointerId);
+        if (this._dragState && e.pointerId === this._activePointerId) {
+          e.stopPropagation();
+          this._dragState = null;
+          this._activePointerId = null;
+          this._setChartNavEnabled(true);
+          try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+          this._master._persistAndEmit();
+        }
+      };
+
+      const onPointerCancel = (e) => {
+        this._activePointers.delete(e.pointerId);
+        if (this._dragState) {
+          this._dragState = null;
+          this._activePointerId = null;
+          this._setChartNavEnabled(true);
+        }
+      };
+
+      el.addEventListener("pointerdown", onPointerDown, true);
+      window.addEventListener("pointermove", onPointerMove, true);
+      window.addEventListener("pointerup", onPointerUp, true);
+      window.addEventListener("pointercancel", onPointerCancel, true);
+    }
+  }
+
   global.GoldPaperTrading = {
     PaperTradingManager,
+    PaperTradingMirror,
     getDefaultPaperState,
     normalizePaperState,
     formatOrderTypeLabel,

@@ -99,6 +99,15 @@
           <span>Replay</span>
         </button>
 
+        <!-- Split View Toggle (1 Layar <-> 2 Jendela Chart Bersamaan) -->
+        <button id="btn-split-toggle" class="tool-btn" title="Split View — tampilkan 2 jendela chart berdampingan untuk analisis top-down">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="3.5" width="15" height="13" rx="1.8" />
+            <line x1="10" y1="3.5" x2="10" y2="16.5" />
+          </svg>
+          <span class="btn-label-sm">Split</span>
+        </button>
+
         <div class="v-divider"></div>
 
         <!-- Paper Trading Account Button -->
@@ -351,22 +360,72 @@
       <div class="stage-column">
       <!-- Chart Stage -->
       <section id="chart-stage" class="chart-stage">
-        <div id="chart-container"></div>
+        <div id="chart-panes-wrap" class="chart-panes-wrap">
+          <!-- Pane 1 (Primary / Left) -->
+          <div id="chart-pane-1" class="chart-pane active-pane" data-pane="1">
+            <div id="pane-bar-1" class="pane-topbar hidden" role="toolbar" aria-label="Timeframe Jendela 1">
+              <span class="pane-badge">1</span>
+              <div class="pane-tf-group" data-pane="1">
+                <button class="pane-tf-btn" data-tf="M1">M1</button>
+                <button class="pane-tf-btn" data-tf="M5">M5</button>
+                <button class="pane-tf-btn" data-tf="M15">M15</button>
+                <button class="pane-tf-btn active" data-tf="H1">H1</button>
+                <button class="pane-tf-btn" data-tf="H4">H4</button>
+                <button class="pane-tf-btn" data-tf="D1">D1</button>
+              </div>
+              <span id="pane-price-1" class="pane-price-chip"></span>
+            </div>
+            <div id="chart-container" class="chart-host"></div>
 
-        <!-- Floating OHLC + Session + Indicator Legend -->
-        <div class="chart-legend">
-          <div class="ohlc-row">
-            <span id="legend-title" class="legend-title">XAUUSD · H1</span>
-            <div id="legend-ohlc" class="legend-ohlc"></div>
-            <span id="legend-change" class="legend-change"></span>
-            <span id="legend-session-tag" style="font-size:11px; color:var(--text-muted); font-weight:600;"></span>
+            <!-- Floating OHLC + Session + Indicator Legend (Pane 1) -->
+            <div class="chart-legend">
+              <div class="ohlc-row">
+                <span id="legend-title" class="legend-title">XAUUSD · H1</span>
+                <div id="legend-ohlc" class="legend-ohlc"></div>
+                <span id="legend-change" class="legend-change"></span>
+                <span id="legend-session-tag" style="font-size:11px; color:var(--text-muted); font-weight:600;"></span>
+              </div>
+              <div id="session-legend" class="session-legend">
+                <span class="sess-item"><i class="sess-swatch asia"></i>Asia (00–09 UTC)</span>
+                <span class="sess-item"><i class="sess-swatch london"></i>London (07–16 UTC)</span>
+                <span class="sess-item"><i class="sess-swatch ny"></i>New York (13–22 UTC)</span>
+              </div>
+              <div id="indicator-legend" class="indicator-legend hidden"></div>
+            </div>
           </div>
-          <div id="session-legend" class="session-legend">
-            <span class="sess-item"><i class="sess-swatch asia"></i>Asia (00–09 UTC)</span>
-            <span class="sess-item"><i class="sess-swatch london"></i>London (07–16 UTC)</span>
-            <span class="sess-item"><i class="sess-swatch ny"></i>New York (13–22 UTC)</span>
+
+          <!-- Draggable Split Divider -->
+          <div id="split-resizer" class="split-resizer hidden" role="separator" aria-orientation="vertical" title="Geser untuk mengatur lebar Jendela 1 & Jendela 2">
+            <span class="split-resizer-grip"></span>
           </div>
-          <div id="indicator-legend" class="indicator-legend hidden"></div>
+
+          <!-- Pane 2 (Secondary / Right — Split View) -->
+          <div id="chart-pane-2" class="chart-pane hidden" data-pane="2">
+            <div id="pane-bar-2" class="pane-topbar" role="toolbar" aria-label="Timeframe Jendela 2">
+              <span class="pane-badge">2</span>
+              <div class="pane-tf-group" data-pane="2">
+                <button class="pane-tf-btn" data-tf="M1">M1</button>
+                <button class="pane-tf-btn" data-tf="M5">M5</button>
+                <button class="pane-tf-btn active" data-tf="M15">M15</button>
+                <button class="pane-tf-btn" data-tf="H1">H1</button>
+                <button class="pane-tf-btn" data-tf="H4">H4</button>
+                <button class="pane-tf-btn" data-tf="D1">D1</button>
+              </div>
+              <span id="pane-price-2" class="pane-price-chip"></span>
+            </div>
+            <div id="chart-container-2" class="chart-host"></div>
+
+            <!-- Floating OHLC + Indicator Legend (Pane 2) -->
+            <div class="chart-legend chart-legend-pane2">
+              <div class="ohlc-row">
+                <span id="legend-title-2" class="legend-title">XAUUSD · M15</span>
+                <div id="legend-ohlc-2" class="legend-ohlc"></div>
+                <span id="legend-change-2" class="legend-change"></span>
+                <span id="legend-session-tag-2" style="font-size:11px; color:var(--text-muted); font-weight:600;"></span>
+              </div>
+              <div id="indicator-legend-2" class="indicator-legend hidden"></div>
+            </div>
+          </div>
         </div>
 
         <!-- Pre-Draw Active Tool Template Picker Strip (for Rectangle & 3-Line Box) -->

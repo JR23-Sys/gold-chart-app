@@ -35,6 +35,11 @@
       equity: 1000,
       leverage: 500,
       pointerMode: "crosshair",
+      splitView: {
+        enabled: false,
+        pane2Timeframe: "M15",
+        ratio: 0.5,
+      },
       fibTemplate: GoldDrawingManager.cloneFibTemplate(
         GoldDrawingManager.DEFAULT_FIB_TEMPLATE
       ),
@@ -99,6 +104,9 @@
   let resampledCache = new Map();
   let activeResampled = null;
   let isCrosshairHovering = false;
+  let pane2Resampled = null;
+  let isCrosshairHovering2 = false;
+  let activePane = 1; // 1 = left/primary, 2 = right/secondary (Split View)
 
   const replay = {
     active: false,
@@ -106,6 +114,12 @@
     playing: false,
     m1Index: -1,
     timerId: null,
+  };
+
+  // Single shared drawing store so Pane 1 & Pane 2 share ONE live drawings array
+  const sharedDrawingStore = {
+    drawings: [],
+    selectedId: null,
   };
 
   let chart = null;
@@ -116,6 +130,17 @@
   let paperTrading = null;
   let drawingManager = null;
   let resizeObserver = null;
+
+  // Pane 2 (Split View — lazily initialized when Split View is activated)
+  let chart2 = null;
+  let mainSeries2 = null;
+  let sessionPrimitive2 = null;
+  let periodSeparatorPrimitive2 = null;
+  let indicatorManager2 = null;
+  let paperMirror2 = null;
+  let drawingManager2 = null;
+  let resizeObserver2 = null;
+
   let modalState = null;
   let selectedPendingType = "BUY_LIMIT";
 
@@ -158,6 +183,21 @@
         ...(parsed.tlbDefaults || {}),
       },
       pointerMode: parsed.pointerMode === "cursor" ? "cursor" : "crosshair",
+      splitView: {
+        enabled: Boolean(parsed.splitView && parsed.splitView.enabled),
+        pane2Timeframe:
+          parsed.splitView &&
+          ["M1", "M5", "M15", "H1", "H4", "D1"].includes(parsed.splitView.pane2Timeframe)
+            ? parsed.splitView.pane2Timeframe
+            : def.splitView.pane2Timeframe,
+        ratio:
+          parsed.splitView &&
+          Number.isFinite(Number(parsed.splitView.ratio)) &&
+          Number(parsed.splitView.ratio) >= 0.22 &&
+          Number(parsed.splitView.ratio) <= 0.78
+            ? Number(parsed.splitView.ratio)
+            : def.splitView.ratio,
+      },
       indicators: GoldIndicators.normalizeConfig(parsed.indicators),
     };
   }
@@ -200,7 +240,24 @@
 
   function cacheDom() {
     dom.chartStage = document.getElementById("chart-stage");
+    dom.chartPanesWrap = document.getElementById("chart-panes-wrap");
+    dom.chartPane1 = document.getElementById("chart-pane-1");
+    dom.chartPane2 = document.getElementById("chart-pane-2");
+    dom.paneBar1 = document.getElementById("pane-bar-1");
+    dom.paneBar2 = document.getElementById("pane-bar-2");
+    dom.panePrice1 = document.getElementById("pane-price-1");
+    dom.panePrice2 = document.getElementById("pane-price-2");
+    dom.splitResizer = document.getElementById("split-resizer");
     dom.chartContainer = document.getElementById("chart-container");
+    dom.chartContainer2 = document.getElementById("chart-container-2");
+    dom.pane1TfButtons = Array.from(document.querySelectorAll('.pane-tf-group[data-pane="1"] .pane-tf-btn'));
+    dom.pane2TfButtons = Array.from(document.querySelectorAll('.pane-tf-group[data-pane="2"] .pane-tf-btn'));
+    dom.legendTitle2 = document.getElementById("legend-title-2");
+    dom.legendOhlc2 = document.getElementById("legend-ohlc-2");
+    dom.legendChange2 = document.getElementById("legend-change-2");
+    dom.legendSessionTag2 = document.getElementById("legend-session-tag-2");
+    dom.indicatorLegend2 = document.getElementById("indicator-legend-2");
+    dom.btnSplitToggle = document.getElementById("btn-split-toggle");
     dom.symbolName = document.getElementById("symbol-name");
     dom.sourceBadge = document.getElementById("source-badge");
     dom.tfButtons = Array.from(document.querySelectorAll(".tf-btn"));
@@ -503,7 +560,7 @@
       settings.fibTemplate = GoldDrawingManager.cloneFibTemplate(sel.fibLevels);
       saveSettings();
       if (drawingManager) {
-        drawingManager.setConfig({ fibTemplate: settings.fibTemplate });
+        setAllDrawingConfig({ fibTemplate: settings.fibTemplate });
       }
     }
     if (drawingManager) {
@@ -674,26 +731,18 @@
         indicatorManager.recomputeAll(activeResampled.candles);
       }
     }
+    if (indicatorManager2) {
+      indicatorManager2.setConfig(settings.indicators);
+      if (pane2Resampled && pane2Resampled.candles) {
+        indicatorManager2.recomputeAll(pane2Resampled.candles);
+      }
+    }
     updateIndicatorLegendAndBadge();
   }
 
-  function updateIndicatorLegendAndBadge() {
-    if (!indicatorManager) return;
-    const count = indicatorManager.getActiveCount();
-    dom.indCountBadge.textContent = String(count);
-    dom.indCountBadge.classList.toggle("hidden", count === 0);
-    dom.btnIndicators.classList.toggle(
-      "active",
-      count > 0 || dom.indicatorsPanel.classList.contains("open")
-    );
-
-    if (count === 0) {
-      dom.indicatorLegend.classList.add("hidden");
-      dom.indicatorLegend.innerHTML = "";
-      return;
-    }
-
-    const vals = indicatorManager.getLastValues();
+  function renderIndicatorLegendHtml(indMgr) {
+    if (!indMgr) return "";
+    const vals = indMgr.getLastValues();
     const parts = [];
     const bb = settings.indicators.bb;
     if (bb.enabled) {
@@ -713,9 +762,36 @@
         `<span class="ind-leg-item"><i class="ind-leg-dot" style="background:${m.color}"></i>${m.type} ${m.period}: ${vStr}</span>`
       );
     }
+    return parts.join("");
+  }
 
-    dom.indicatorLegend.innerHTML = parts.join("");
+  function updateIndicatorLegendAndBadge() {
+    if (!indicatorManager) return;
+    const count = indicatorManager.getActiveCount();
+    dom.indCountBadge.textContent = String(count);
+    dom.indCountBadge.classList.toggle("hidden", count === 0);
+    dom.btnIndicators.classList.toggle(
+      "active",
+      count > 0 || dom.indicatorsPanel.classList.contains("open")
+    );
+
+    if (count === 0) {
+      dom.indicatorLegend.classList.add("hidden");
+      dom.indicatorLegend.innerHTML = "";
+      if (dom.indicatorLegend2) {
+        dom.indicatorLegend2.classList.add("hidden");
+        dom.indicatorLegend2.innerHTML = "";
+      }
+      return;
+    }
+
+    dom.indicatorLegend.innerHTML = renderIndicatorLegendHtml(indicatorManager);
     dom.indicatorLegend.classList.remove("hidden");
+
+    if (dom.indicatorLegend2 && indicatorManager2 && settings.splitView.enabled) {
+      dom.indicatorLegend2.innerHTML = renderIndicatorLegendHtml(indicatorManager2);
+      dom.indicatorLegend2.classList.remove("hidden");
+    }
   }
 
   /* ========================================================================
@@ -864,6 +940,7 @@
 
     drawingManager = new GoldDrawingManager.DrawingManager({
       container: dom.chartContainer,
+      sharedStore: sharedDrawingStore,
       theme: settings.theme,
       pointerMode: settings.pointerMode,
       riskUsd: settings.riskUsd,
@@ -879,11 +956,17 @@
         brokerOffset: settings.brokerOffset,
         isCutMode: replay.selectingCut,
       }),
+      onActivate: () => setActivePane(1),
+      onLiveRedraw: () => {
+        if (drawingManager2) drawingManager2.redrawLocalOnly();
+      },
       onChange: (drawingsList) => {
         saveDrawingsToStorage(drawingsList);
+        if (drawingManager2) drawingManager2.redrawLocalOnly();
       },
       onSelect: (selectedObj) => {
         renderSelectionToolbar(selectedObj);
+        if (drawingManager2) drawingManager2.redrawLocalOnly();
       },
       onToolChange: (activeTool) => {
         syncToolButtons(activeTool);
@@ -905,9 +988,11 @@
     createMainSeries();
 
     chart.subscribeCrosshairMove(handleCrosshairMove);
-    chart.subscribeClick(handleChartClick);
-    initPriceScaleTouchHandler();
-    initTouchCrosshairHandler();
+    chart.subscribeClick((param) => handleChartClick(param, 1));
+    attachPriceScaleTouchHandler(dom.chartContainer, chart, () => mainSeries, () => {
+      if (drawingManager) drawingManager.redraw();
+    });
+    attachTouchCrosshairHandler(dom.chartContainer, chart, () => mainSeries, () => activeResampled);
 
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver((entries) => {
@@ -922,8 +1007,292 @@
     } else {
       window.addEventListener("resize", () => {
         chart.resize(dom.chartContainer.clientWidth, dom.chartContainer.clientHeight);
+        if (chart2 && dom.chartContainer2 && settings.splitView.enabled) {
+          chart2.resize(dom.chartContainer2.clientWidth, dom.chartContainer2.clientHeight);
+        }
       });
     }
+  }
+
+  function setAllDrawingTool(tool) {
+    if (drawingManager && drawingManager.getTool() !== tool) {
+      drawingManager.setTool(tool);
+    }
+    if (drawingManager2 && drawingManager2.getTool() !== tool) {
+      drawingManager2.setTool(tool);
+    }
+  }
+
+  function setAllDrawingConfig(cfg) {
+    if (drawingManager) drawingManager.setConfig(cfg);
+    if (drawingManager2) drawingManager2.setConfig(cfg);
+  }
+
+  function setActivePane(paneNum) {
+    const next = paneNum === 2 && settings.splitView.enabled ? 2 : 1;
+    if (activePane === next) return;
+    activePane = next;
+    syncUiState();
+  }
+
+  function applySplitLayoutCss() {
+    const enabled = Boolean(settings.splitView && settings.splitView.enabled);
+    dom.chartStage.classList.toggle("split-active", enabled);
+    dom.paneBar1.classList.toggle("hidden", !enabled);
+    dom.splitResizer.classList.toggle("hidden", !enabled);
+    dom.chartPane2.classList.toggle("hidden", !enabled);
+
+    if (enabled) {
+      const ratio = Math.max(0.22, Math.min(0.78, Number(settings.splitView.ratio) || 0.5));
+      const pct1 = (ratio * 100).toFixed(2);
+      dom.chartPane1.style.flexBasis = `calc(${pct1}% - 3.5px)`;
+      dom.chartPane1.style.width = `calc(${pct1}% - 3.5px)`;
+      dom.chartPane2.style.flexBasis = `calc(${(100 - Number(pct1)).toFixed(2)}% - 3.5px)`;
+      dom.chartPane2.style.width = `calc(${(100 - Number(pct1)).toFixed(2)}% - 3.5px)`;
+    } else {
+      dom.chartPane1.style.flexBasis = "";
+      dom.chartPane1.style.width = "";
+      dom.chartPane2.style.flexBasis = "";
+      dom.chartPane2.style.width = "";
+      activePane = 1;
+    }
+
+    dom.chartPane1.classList.toggle("active-pane", activePane === 1);
+    dom.chartPane2.classList.toggle("active-pane", enabled && activePane === 2);
+  }
+
+  function createMainSeries2() {
+    if (!chart2) return;
+    if (mainSeries2) {
+      try { mainSeries2.detachPrimitive(sessionPrimitive2); } catch (_) {}
+      try { mainSeries2.detachPrimitive(periodSeparatorPrimitive2); } catch (_) {}
+      try { mainSeries2.detachPrimitive(indicatorManager2.getBBFillPrimitive()); } catch (_) {}
+      try { mainSeries2.detachPrimitive(paperMirror2); } catch (_) {}
+      try { mainSeries2.detachPrimitive(drawingManager2); } catch (_) {}
+      chart2.removeSeries(mainSeries2);
+      mainSeries2 = null;
+    }
+
+    if (settings.chartType === "line") {
+      mainSeries2 = chart2.addSeries(LightweightCharts.LineSeries, getLineOptions());
+    } else {
+      mainSeries2 = chart2.addSeries(
+        LightweightCharts.CandlestickSeries,
+        getCandlestickOptions()
+      );
+    }
+
+    mainSeries2.attachPrimitive(sessionPrimitive2);
+    mainSeries2.attachPrimitive(periodSeparatorPrimitive2);
+    mainSeries2.attachPrimitive(indicatorManager2.getBBFillPrimitive());
+    mainSeries2.attachPrimitive(drawingManager2);
+    if (paperMirror2) mainSeries2.attachPrimitive(paperMirror2);
+  }
+
+  function ensurePane2Initialized() {
+    if (chart2 || typeof LightweightCharts === "undefined" || !dom.chartContainer2) return;
+
+    const w = Math.max(100, dom.chartContainer2.clientWidth || 400);
+    const h = Math.max(100, dom.chartContainer2.clientHeight || 400);
+    chart2 = LightweightCharts.createChart(dom.chartContainer2, {
+      width: w,
+      height: h,
+      ...getChartThemeOptions(),
+    });
+
+    sessionPrimitive2 = new GoldSessionHighlight.SessionHighlightPrimitive({
+      enabled: settings.sessionEnabled,
+      theme: settings.theme,
+      opacity: settings.sessionOpacity,
+      visibility: settings.sessionVisibility,
+    });
+
+    periodSeparatorPrimitive2 = new GoldPeriodSeparator.PeriodSeparatorPrimitive({
+      enabled: settings.periodSeparatorEnabled,
+      theme: settings.theme,
+    });
+
+    indicatorManager2 = new GoldIndicators.IndicatorManager(chart2, settings.indicators);
+
+    paperMirror2 = new GoldPaperTrading.PaperTradingMirror(paperTrading, {
+      container: dom.chartContainer2,
+      onActivate: () => setActivePane(2),
+      getContext: () => {
+        const market = getCurrentMarketPrice();
+        return {
+          bidPrice: market.bidPrice,
+          currentUtc: market.currentUtc,
+          timeframe: settings.splitView.pane2Timeframe,
+          isReplayActive: replay.active,
+          isCutMode: replay.selectingCut,
+          activeDrawingTool: drawingManager ? drawingManager.getTool() : "cursor",
+        };
+      },
+    });
+
+    drawingManager2 = new GoldDrawingManager.DrawingManager({
+      container: dom.chartContainer2,
+      sharedStore: sharedDrawingStore,
+      theme: settings.theme,
+      pointerMode: settings.pointerMode,
+      riskUsd: settings.riskUsd,
+      contractSize: settings.contractSize,
+      leverage: settings.leverage,
+      equity: settings.equity,
+      fibTemplate: settings.fibTemplate,
+      lineWidths: settings.drawingLineWidths,
+      tlbDefaults: settings.tlbDefaults,
+      getContext: () => ({
+        activeResampled: pane2Resampled,
+        timeframe: settings.splitView.pane2Timeframe,
+        brokerOffset: settings.brokerOffset,
+        isCutMode: replay.selectingCut,
+      }),
+      onActivate: () => setActivePane(2),
+      onLiveRedraw: () => {
+        if (drawingManager) drawingManager.redrawLocalOnly();
+      },
+      onChange: (drawingsList) => {
+        saveDrawingsToStorage(drawingsList);
+        if (drawingManager) drawingManager.redrawLocalOnly();
+      },
+      onSelect: (selectedObj) => {
+        renderSelectionToolbar(selectedObj);
+        if (drawingManager) drawingManager.redrawLocalOnly();
+      },
+      onToolChange: (activeTool) => {
+        syncToolButtons(activeTool);
+      },
+      requestTextInput: (title, defaultVal, callback) => {
+        openModal({
+          title,
+          desc: "Ketik catatan singkat yang akan ditempel langsung di grafik:",
+          inputValue: defaultVal,
+          inputPlaceholder: "Misal: OB M15 / Liquidity Sweep",
+          okLabel: "Tempel",
+          showInput: true,
+          onConfirm: callback,
+        });
+      },
+    });
+
+    // Keep Pane 2 drawing manager synced with active tool & defaults
+    if (drawingManager) {
+      drawingManager2.setTool(drawingManager.getTool());
+      if (drawingManager._rectDefaultStyle) {
+        drawingManager2.setConfig({ rectDefaultStyle: drawingManager._rectDefaultStyle });
+      }
+    }
+
+    createMainSeries2();
+    applyCrosshairOptions();
+
+    chart2.subscribeCrosshairMove(handleCrosshairMove2);
+    chart2.subscribeClick((param) => handleChartClick(param, 2));
+    attachPriceScaleTouchHandler(dom.chartContainer2, chart2, () => mainSeries2, () => {
+      if (drawingManager2) drawingManager2.redraw();
+    });
+    attachTouchCrosshairHandler(dom.chartContainer2, chart2, () => mainSeries2, () => pane2Resampled);
+
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver2 = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const { width, height } = entry.contentRect;
+          if (width > 0 && height > 0 && chart2) {
+            chart2.resize(Math.floor(width), Math.floor(height));
+          }
+        }
+      });
+      resizeObserver2.observe(dom.chartContainer2);
+    }
+  }
+
+  function toggleSplitView(forceEnable, silent) {
+    const next =
+      typeof forceEnable === "boolean" ? forceEnable : !settings.splitView.enabled;
+    settings.splitView.enabled = next;
+    saveSettings();
+    applySplitLayoutCss();
+
+    if (next) {
+      ensurePane2Initialized();
+      // Resize both charts after flex layout paints
+      requestAnimationFrame(() => {
+        if (chart && dom.chartContainer) {
+          const w1 = dom.chartContainer.clientWidth;
+          const h1 = dom.chartContainer.clientHeight;
+          if (w1 > 0 && h1 > 0) chart.resize(Math.floor(w1), Math.floor(h1));
+        }
+        if (chart2 && dom.chartContainer2) {
+          const w2 = dom.chartContainer2.clientWidth;
+          const h2 = dom.chartContainer2.clientHeight;
+          if (w2 > 0 && h2 > 0) chart2.resize(Math.floor(w2), Math.floor(h2));
+        }
+        if (rawDataset) {
+          renderPane2(true, false);
+        }
+        if (drawingManager) drawingManager.redraw();
+        if (paperTrading) paperTrading.redraw();
+      });
+      if (!silent) {
+        showToast(
+          `Split View aktif: Jendela 1 (${settings.timeframe}) & Jendela 2 (${settings.splitView.pane2Timeframe}).`,
+          "success"
+        );
+      }
+    } else {
+      requestAnimationFrame(() => {
+        if (chart && dom.chartContainer) {
+          const w1 = dom.chartContainer.clientWidth;
+          const h1 = dom.chartContainer.clientHeight;
+          if (w1 > 0 && h1 > 0) chart.resize(Math.floor(w1), Math.floor(h1));
+        }
+      });
+      if (!silent) {
+        showToast("Kembali ke tampilan 1 Layar.");
+      }
+    }
+
+    syncUiState();
+    updateStatusBar();
+  }
+
+  function initSplitResizer() {
+    const resizer = dom.splitResizer;
+    if (!resizer) return;
+    let dragging = false;
+    let pointerId = null;
+
+    resizer.addEventListener("pointerdown", (e) => {
+      if (!settings.splitView.enabled) return;
+      e.preventDefault();
+      dragging = true;
+      pointerId = e.pointerId;
+      resizer.classList.add("dragging");
+      try { resizer.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!dragging || e.pointerId !== pointerId) return;
+      const rect = dom.chartPanesWrap.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const rawRatio = (e.clientX - rect.left) / rect.width;
+      const clamped = Math.max(0.22, Math.min(0.78, rawRatio));
+      settings.splitView.ratio = Math.round(clamped * 1000) / 1000;
+      applySplitLayoutCss();
+    });
+
+    const endDrag = (e) => {
+      if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
+      dragging = false;
+      try { resizer.releasePointerCapture(pointerId); } catch (_) {}
+      pointerId = null;
+      resizer.classList.remove("dragging");
+      saveSettings();
+    };
+
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
   }
 
   function createMainSeries() {
@@ -956,9 +1325,8 @@
   /* ========================================================================
      iPad / Touch Right Price-Scale Vertical Drag & Double-Tap AutoScale
      ======================================================================== */
-  function initPriceScaleTouchHandler() {
-    const el = dom.chartContainer;
-    if (!el || !chart) return;
+  function attachPriceScaleTouchHandler(el, targetChart, getSeries, onRedraw) {
+    if (!el || !targetChart) return;
 
     const touchState = {
       active: false,
@@ -976,7 +1344,7 @@
     function getRightAxisHitWidth() {
       let w = 64;
       try {
-        const psW = chart.priceScale("right").width();
+        const psW = targetChart.priceScale("right").width();
         if (Number.isFinite(psW) && psW > 0) w = psW + 10;
       } catch (_) {}
       return Math.max(70, Math.min(90, w));
@@ -987,7 +1355,6 @@
       const localX = clientX - rect.left;
       const localY = clientY - rect.top;
       const hitW = getRightAxisHitWidth();
-      // Rightmost ~70-75px strip, excluding bottom 26px time axis
       return (
         localX >= rect.width - hitW &&
         localX <= rect.width &&
@@ -997,17 +1364,18 @@
     }
 
     function readCurrentPriceRange() {
-      const ps = chart.priceScale("right");
+      const ps = targetChart.priceScale("right");
       if (ps && typeof ps.getVisibleRange === "function") {
         const r = ps.getVisibleRange();
         if (r && Number.isFinite(r.from) && Number.isFinite(r.to) && r.to > r.from) {
           return r;
         }
       }
-      if (mainSeries) {
+      const ser = getSeries();
+      if (ser) {
         const rect = el.getBoundingClientRect();
-        const pTop = mainSeries.coordinateToPrice(8);
-        const pBot = mainSeries.coordinateToPrice(Math.max(20, rect.height - 34));
+        const pTop = ser.coordinateToPrice(8);
+        const pBot = ser.coordinateToPrice(Math.max(20, rect.height - 34));
         if (Number.isFinite(pTop) && Number.isFinite(pBot) && pTop > pBot) {
           return { from: pBot, to: pTop };
         }
@@ -1016,13 +1384,13 @@
     }
 
     function resetPriceAutoScale() {
-      const ps = chart.priceScale("right");
+      const ps = targetChart.priceScale("right");
       if (!ps) return;
       if (typeof ps.setAutoScale === "function") {
         ps.setAutoScale(true);
       }
       ps.applyOptions({ autoScale: true });
-      if (drawingManager) drawingManager.redraw();
+      if (onRedraw) onRedraw();
       showToast("Skala harga: Auto-Scale aktif.");
     }
 
@@ -1036,7 +1404,6 @@
     el.addEventListener(
       "touchstart",
       (e) => {
-        // Yield immediately to native 2-finger pinch zoom or malformed events
         if (!e.touches || e.touches.length !== 1) {
           touchState.active = false;
           touchState.touchId = null;
@@ -1046,7 +1413,6 @@
         const t = e.touches[0];
         if (!isInRightPriceAxis(t.clientX, t.clientY)) return;
 
-        // Prevent Safari/Chrome iPad page bounce/scroll & horizontal chart pan
         e.preventDefault();
         e.stopPropagation();
 
@@ -1098,21 +1464,19 @@
           touchState.hasMoved = true;
         }
 
-        // Drag UP (dy < 0) -> widen price range (zoom out vertically / flatter candles)
-        // Drag DOWN (dy > 0) -> narrow price range (zoom in vertically / taller candles)
         const scaleFactor = Math.exp(-dy * 0.0065);
         const minHalf = Math.max(0.05, touchState.startHalfSpan * 0.05);
         const maxHalf = touchState.startHalfSpan * 20;
         const nextHalf = Math.max(minHalf, Math.min(maxHalf, touchState.startHalfSpan * scaleFactor));
 
-        const ps = chart.priceScale("right");
+        const ps = targetChart.priceScale("right");
         if (ps && typeof ps.setVisibleRange === "function") {
           ps.setVisibleRange({
             from: touchState.startCenter - nextHalf,
             to: touchState.startCenter + nextHalf,
           });
         }
-        if (drawingManager) drawingManager.redraw();
+        if (onRedraw) onRedraw();
       },
       { passive: false, capture: true }
     );
@@ -1147,37 +1511,37 @@
    * positions Lightweight Charts' crosshair + right price tag + bottom time tag
    * passively without blocking native horizontal pan or 2-finger pinch zoom.
    */
-  function initTouchCrosshairHandler() {
-    const el = dom.chartContainer;
-    if (!el || !chart) return;
+  function attachTouchCrosshairHandler(el, targetChart, getSeries, getResampled) {
+    if (!el || !targetChart) return;
 
     function syncTouchCrosshair(e) {
       if (!e.touches || e.touches.length !== 1) return;
       if (!drawingManager || drawingManager.getTool() !== "crosshair") return;
-      if (!mainSeries || !activeResampled || activeResampled.candles.length === 0) return;
+      const ser = getSeries();
+      const res = getResampled();
+      if (!ser || !res || res.candles.length === 0) return;
 
       const t = e.touches[0];
       const rect = el.getBoundingClientRect();
       const lx = t.clientX - rect.left;
       const ly = t.clientY - rect.top;
 
-      // Ignore right price scale strip & bottom time axis
       let psW = 72;
       try {
-        const w = chart.priceScale("right").width();
+        const w = targetChart.priceScale("right").width();
         if (Number.isFinite(w) && w > 0) psW = Math.max(70, w + 10);
       } catch (_) {}
       if (lx < 0 || lx > rect.width - psW || ly < 0 || ly > rect.height - 26) return;
 
-      const price = mainSeries.coordinateToPrice(ly);
-      const logical = chart.timeScale().coordinateToLogical(lx);
+      const price = ser.coordinateToPrice(ly);
+      const logical = targetChart.timeScale().coordinateToLogical(lx);
       if (price === null || !Number.isFinite(price) || logical === null || !Number.isFinite(logical)) return;
 
-      const candles = activeResampled.candles;
+      const candles = res.candles;
       const idx = Math.max(0, Math.min(candles.length - 1, Math.round(logical)));
       const barTime = candles[idx].time;
-      if (typeof chart.setCrosshairPosition === "function") {
-        chart.setCrosshairPosition(price, barTime, mainSeries);
+      if (typeof targetChart.setCrosshairPosition === "function") {
+        targetChart.setCrosshairPosition(price, barTime, ser);
       }
     }
 
@@ -1186,11 +1550,10 @@
   }
 
   function applyCrosshairOptions() {
-    if (!chart) return;
     const isDark = settings.theme === "dark";
     const curTool = drawingManager ? drawingManager.getTool() : settings.pointerMode;
     const showCrosshair = replay.selectingCut || curTool !== "cursor";
-    chart.applyOptions({
+    const opts = {
       crosshair: {
         mode: LightweightCharts.CrosshairMode.Normal,
         vertLine: {
@@ -1210,10 +1573,14 @@
           labelBackgroundColor: isDark ? "#2a2e39" : "#1e222d",
         },
       },
+    };
+    [chart, chart2].forEach((c) => {
+      if (!c) return;
+      c.applyOptions(opts);
+      if (!showCrosshair && typeof c.clearCrosshairPosition === "function") {
+        c.clearCrosshairPosition();
+      }
     });
-    if (!showCrosshair && typeof chart.clearCrosshairPosition === "function") {
-      chart.clearCrosshairPosition();
-    }
   }
 
   /* ========================================================================
@@ -1293,7 +1660,7 @@
     if (dom.tlbChkSaveDefault.checked) {
       settings.tlbDefaults = { ...settings.tlbDefaults, ...patch };
       saveSettings();
-      drawingManager.setConfig({ tlbDefaults: settings.tlbDefaults });
+      setAllDrawingConfig({ tlbDefaults: settings.tlbDefaults });
     }
   }
 
@@ -1308,7 +1675,16 @@
       settings.pointerMode = activeTool;
       saveSettings();
     }
-    dom.chartContainer.style.cursor = activeTool !== "cursor" ? "crosshair" : "";
+    // Keep Pane 1 & Pane 2 drawing managers synced on the same tool
+    if (drawingManager && drawingManager.getTool() !== activeTool) {
+      drawingManager.setTool(activeTool);
+    }
+    if (drawingManager2 && drawingManager2.getTool() !== activeTool) {
+      drawingManager2.setTool(activeTool);
+    }
+    const cursorStyle = activeTool !== "cursor" ? "crosshair" : "";
+    dom.chartContainer.style.cursor = cursorStyle;
+    if (dom.chartContainer2) dom.chartContainer2.style.cursor = cursorStyle;
     applyCrosshairOptions();
     refreshToolTemplateStrip(activeTool);
   }
@@ -1698,7 +2074,7 @@
         }
         const loadedDrawings = Array.isArray(parsed.drawings) ? parsed.drawings : [];
         if (drawingManager) {
-          drawingManager.setConfig({
+          setAllDrawingConfig({
             riskUsd: settings.riskUsd,
             contractSize: settings.contractSize,
             leverage: settings.leverage,
@@ -1708,7 +2084,7 @@
             tlbDefaults: settings.tlbDefaults,
             pointerMode: settings.pointerMode,
           });
-          drawingManager.setTool(settings.pointerMode);
+          setAllDrawingTool(settings.pointerMode);
           drawingManager.setDrawings(loadedDrawings);
           saveDrawingsToStorage(loadedDrawings);
         }
@@ -1718,8 +2094,12 @@
 
         renderIndicatorSlotsUi();
         createMainSeries();
+        if (chart2) createMainSeries2();
+        applySplitLayoutCss();
+        if (settings.splitView.enabled) ensurePane2Initialized();
         applyThemeAndColors();
         renderActiveTimeframe(false, false);
+        if (settings.splitView.enabled && rawDataset) renderPane2(false, false);
         updatePaperUi();
         showToast(
           `Layout berhasil dimuat: ${loadedDrawings.length} gambar, indikator, akun simulasi & jurnal diterapkan.`,
@@ -1748,6 +2128,10 @@
     dom.symbolName.textContent = dataset.meta.symbol || "XAUUSD";
     dom.sourceBadge.textContent = dataset.meta.sourceLabel || "Lokal";
     renderActiveTimeframe(true, false);
+    if (settings.splitView.enabled) {
+      ensurePane2Initialized();
+      renderPane2(true, false);
+    }
   }
 
   function getOrBuildFullResampled(tf, offsetMode) {
@@ -1879,33 +2263,197 @@
     syncUiState();
   }
 
+  function renderPane2(
+    resetToLatest,
+    keepExactVisibleRange,
+    explicitLogicalRange = null,
+    explicitTimeRange = null,
+    explicitPriceRange = null
+  ) {
+    if (!settings.splitView.enabled || !rawDataset || !chart2 || !mainSeries2) return;
+
+    const tf2 = settings.splitView.pane2Timeframe;
+    const prevRange = keepExactVisibleRange
+      ? (explicitLogicalRange || chart2.timeScale().getVisibleLogicalRange())
+      : null;
+
+    let anchorTime = null;
+    let wasNearLatest = true;
+    if (
+      !resetToLatest &&
+      !keepExactVisibleRange &&
+      !replay.active &&
+      pane2Resampled &&
+      pane2Resampled.candles.length > 0
+    ) {
+      const vis = chart2.timeScale().getVisibleLogicalRange();
+      const prevLen = pane2Resampled.candles.length;
+      if (vis) {
+        wasNearLatest = vis.to >= prevLen - 15;
+        if (!wasNearLatest) {
+          const centerIdx = Math.max(
+            0,
+            Math.min(prevLen - 1, Math.round((vis.from + vis.to) * 0.5))
+          );
+          anchorTime = pane2Resampled.candles[centerIdx].time;
+        }
+      }
+    }
+
+    const fullRes = getOrBuildFullResampled(tf2, settings.brokerOffset);
+    const displayRes = replay.active
+      ? GoldDataEngine.buildReplaySlice(rawDataset, fullRes, replay.m1Index)
+      : fullRes;
+
+    pane2Resampled = displayRes;
+
+    chart2.applyOptions({
+      timeScale: {
+        timeVisible: tf2 !== "D1",
+        secondsVisible: false,
+      },
+    });
+
+    if (settings.chartType === "line") {
+      mainSeries2.setData(displayRes.lineData);
+    } else {
+      mainSeries2.setData(displayRes.candles);
+    }
+
+    sessionPrimitive2.setBarsUtc(displayRes.utcSeconds, tf2);
+    periodSeparatorPrimitive2.setBars(displayRes.candles, tf2);
+    if (indicatorManager2) {
+      indicatorManager2.setConfig(settings.indicators);
+      indicatorManager2.recomputeAll(displayRes.candles);
+    }
+
+    const total = displayRes.candles.length;
+    if (total > 0) {
+      if (keepExactVisibleRange && prevRange) {
+        chart2.timeScale().setVisibleLogicalRange({
+          from: prevRange.from,
+          to: prevRange.to,
+        });
+        if (explicitPriceRange) {
+          try {
+            const ps = chart2.priceScale("right");
+            if (typeof ps.setVisibleRange === "function") {
+              ps.setVisibleRange(explicitPriceRange);
+            }
+          } catch (_) {}
+        }
+      } else if (keepExactVisibleRange && explicitTimeRange) {
+        try {
+          chart2.timeScale().setVisibleRange(explicitTimeRange);
+        } catch (_) {}
+      } else {
+        const defaultBars = tf2 === "D1" ? 105 : tf2 === "H4" ? 115 : 130;
+        if (anchorTime !== null && !wasNearLatest && !replay.active) {
+          const targetIdx = GoldDataEngine.findBarIndexByTime(displayRes.candles, anchorTime);
+          const half = Math.floor(defaultBars / 2);
+          chart2.timeScale().setVisibleLogicalRange({
+            from: Math.max(-5, targetIdx - half),
+            to: Math.min(total + 10, targetIdx + half),
+          });
+        } else {
+          const rightPad = replay.active ? 16 : 8;
+          chart2.timeScale().setVisibleLogicalRange({
+            from: Math.max(-5, total - defaultBars),
+            to: total + rightPad,
+          });
+        }
+      }
+    }
+
+    if (drawingManager2) drawingManager2.redrawLocalOnly();
+    if (paperMirror2) paperMirror2.redrawLocal();
+    updateIndicatorLegendAndBadge();
+    updateLegendForBar2(total > 0 ? displayRes.candles[total - 1] : null, total - 1);
+    updateStatusBar();
+    syncUiState();
+  }
+
+  function applyM1BarToPane(paneNum, m1Idx) {
+    const isPane2 = paneNum === 2;
+    const tf = isPane2 ? settings.splitView.pane2Timeframe : settings.timeframe;
+    const res = isPane2 ? pane2Resampled : activeResampled;
+    const ser = isPane2 ? mainSeries2 : mainSeries;
+    const sessPrim = isPane2 ? sessionPrimitive2 : sessionPrimitive;
+    const perPrim = isPane2 ? periodSeparatorPrimitive2 : periodSeparatorPrimitive;
+    const indMgr = isPane2 ? indicatorManager2 : indicatorManager;
+    if (!res || !ser) return false;
+
+    const u = rawDataset.utcSec[m1Idx];
+    const o = rawDataset.open[m1Idx];
+    const h = rawDataset.high[m1Idx];
+    const l = rawDataset.low[m1Idx];
+    const c = rawDataset.close[m1Idx];
+
+    const bucketTime = GoldDataEngine.getBarBucketTime(u, tf, settings.brokerOffset);
+    const candles = res.candles;
+    const lineData = res.lineData;
+    const lastPos = candles.length - 1;
+    const lastBar = lastPos >= 0 ? candles[lastPos] : null;
+    let openedNewBar = false;
+
+    if (lastBar && bucketTime <= lastBar.time) {
+      if (h > lastBar.high) lastBar.high = h;
+      if (l < lastBar.low) lastBar.low = l;
+      lastBar.close = c;
+      lineData[lastPos].value = c;
+      ser.update(settings.chartType === "line" ? lineData[lastPos] : lastBar);
+    } else {
+      openedNewBar = true;
+      const newCandle = { time: bucketTime, open: o, high: h, low: l, close: c };
+      const newLine = { time: bucketTime, value: c };
+      candles.push(newCandle);
+      lineData.push(newLine);
+      res.utcSeconds.push(u);
+      const newBarIdx = candles.length - 1;
+      ser.update(settings.chartType === "line" ? newLine : newCandle);
+      if (sessPrim) sessPrim.appendBarUtc(u, newBarIdx);
+      if (perPrim) perPrim.appendBar(bucketTime, newBarIdx);
+    }
+
+    if (indMgr) {
+      indMgr.updateLastBar(candles, openedNewBar);
+    }
+    return openedNewBar;
+  }
+
   function applyThemeAndColors() {
     document.documentElement.setAttribute("data-theme", settings.theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute("content", settings.theme === "dark" ? "#131722" : "#ffffff");
     }
-    if (chart) chart.applyOptions(getChartThemeOptions());
-    if (mainSeries) {
-      if (settings.chartType === "line") mainSeries.applyOptions(getLineOptions());
-      else mainSeries.applyOptions(getCandlestickOptions());
-    }
-    if (sessionPrimitive) {
-      sessionPrimitive.setConfig({
-        enabled: settings.sessionEnabled,
-        theme: settings.theme,
-        opacity: settings.sessionOpacity,
-        visibility: settings.sessionVisibility,
-      });
-    }
-    if (periodSeparatorPrimitive) {
-      periodSeparatorPrimitive.setConfig({
-        enabled: settings.periodSeparatorEnabled,
-        theme: settings.theme,
-      });
-    }
+    const themeOpts = getChartThemeOptions();
+    if (chart) chart.applyOptions(themeOpts);
+    if (chart2) chart2.applyOptions(themeOpts);
+
+    const seriesOpts =
+      settings.chartType === "line" ? getLineOptions() : getCandlestickOptions();
+    if (mainSeries) mainSeries.applyOptions(seriesOpts);
+    if (mainSeries2) mainSeries2.applyOptions(seriesOpts);
+
+    const sessCfg = {
+      enabled: settings.sessionEnabled,
+      theme: settings.theme,
+      opacity: settings.sessionOpacity,
+      visibility: settings.sessionVisibility,
+    };
+    if (sessionPrimitive) sessionPrimitive.setConfig(sessCfg);
+    if (sessionPrimitive2) sessionPrimitive2.setConfig(sessCfg);
+
+    const perCfg = {
+      enabled: settings.periodSeparatorEnabled,
+      theme: settings.theme,
+    };
+    if (periodSeparatorPrimitive) periodSeparatorPrimitive.setConfig(perCfg);
+    if (periodSeparatorPrimitive2) periodSeparatorPrimitive2.setConfig(perCfg);
+
     if (drawingManager) {
-      drawingManager.setConfig({
+      setAllDrawingConfig({
         theme: settings.theme,
         riskUsd: settings.riskUsd,
         contractSize: settings.contractSize,
@@ -1942,13 +2490,16 @@
     syncUiState();
   }
 
-  function handleChartClick(param) {
-    if (!replay.selectingCut || !rawDataset || !activeResampled) return;
+  function handleChartClick(param, paneNum) {
+    if (!replay.selectingCut || !rawDataset) return;
     if (!param) return;
 
-    const candles = activeResampled.candles;
-    if (candles.length === 0) return;
+    const isPane2 = paneNum === 2 && settings.splitView.enabled;
+    const targetRes = isPane2 ? pane2Resampled : activeResampled;
+    const targetTf = isPane2 ? settings.splitView.pane2Timeframe : settings.timeframe;
+    if (!targetRes || targetRes.candles.length === 0) return;
 
+    const candles = targetRes.candles;
     let clickedIdx = -1;
     if (typeof param.logical === "number" && Number.isFinite(param.logical)) {
       clickedIdx = Math.max(0, Math.min(candles.length - 1, Math.round(param.logical)));
@@ -1957,7 +2508,7 @@
     }
     if (clickedIdx < 0) return;
 
-    const fullRes = getOrBuildFullResampled(settings.timeframe, settings.brokerOffset);
+    const fullRes = getOrBuildFullResampled(targetTf, settings.brokerOffset);
     const rawCutM1 = fullRes.m1EndIndices[clickedIdx];
     const cutM1Idx = replay.active ? Math.min(rawCutM1, replay.m1Index) : rawCutM1;
     replay.selectingCut = false;
@@ -1966,6 +2517,9 @@
     pauseReplay();
 
     renderActiveTimeframe(true, false);
+    if (settings.splitView.enabled && chart2) {
+      renderPane2(true, false);
+    }
     showToast(
       `Bar Replay dimulai dari ${fmtDateTimeBroker(rawDataset.utcSec[cutM1Idx])}.`,
       "success"
@@ -2008,68 +2562,40 @@
       return;
     }
 
-    const fullRes = getOrBuildFullResampled(settings.timeframe, settings.brokerOffset);
     const prevM1 = replay.m1Index;
-    let openedNewBar = false;
+    const isSplit = Boolean(settings.splitView.enabled && chart2 && mainSeries2 && pane2Resampled);
 
     if (settings.replayStepMode === "m1") {
       replay.m1Index += 1;
-      const idx = replay.m1Index;
-      const u = rawDataset.utcSec[idx];
-      const o = rawDataset.open[idx];
-      const h = rawDataset.high[idx];
-      const l = rawDataset.low[idx];
-      const c = rawDataset.close[idx];
-
-      const bucketTime = GoldDataEngine.getBarBucketTime(
-        u,
-        settings.timeframe,
-        settings.brokerOffset
-      );
-
-      const candles = activeResampled.candles;
-      const lineData = activeResampled.lineData;
-      const lastPos = candles.length - 1;
-      const lastBar = lastPos >= 0 ? candles[lastPos] : null;
-
-      if (lastBar && bucketTime <= lastBar.time) {
-        if (h > lastBar.high) lastBar.high = h;
-        if (l < lastBar.low) lastBar.low = l;
-        lastBar.close = c;
-        lineData[lastPos].value = c;
-        mainSeries.update(settings.chartType === "line" ? lineData[lastPos] : lastBar);
-      } else {
-        openedNewBar = true;
-        const newCandle = { time: bucketTime, open: o, high: h, low: l, close: c };
-        const newLine = { time: bucketTime, value: c };
-        candles.push(newCandle);
-        lineData.push(newLine);
-        activeResampled.utcSeconds.push(u);
-        const newBarIdx = candles.length - 1;
-        mainSeries.update(settings.chartType === "line" ? newLine : newCandle);
-        sessionPrimitive.appendBarUtc(u, newBarIdx);
-        periodSeparatorPrimitive.appendBar(bucketTime, newBarIdx);
+      applyM1BarToPane(1, replay.m1Index);
+      if (isSplit) {
+        applyM1BarToPane(2, replay.m1Index);
       }
 
-      if (indicatorManager) {
-        indicatorManager.updateLastBar(candles, openedNewBar);
-        updateIndicatorLegendAndBadge();
-      }
+      updateIndicatorLegendAndBadge();
       if (paperTrading) {
         paperTrading.evaluateM1Range(rawDataset, prevM1 + 1, replay.m1Index);
         updatePaperUi();
       }
       if (drawingManager) drawingManager.redraw();
-      if (!isCrosshairHovering) {
-        const curLast = candles.length - 1;
-        updateLegendForBar(candles[curLast], curLast);
+      if (!isCrosshairHovering && activeResampled.candles.length > 0) {
+        const curLast = activeResampled.candles.length - 1;
+        updateLegendForBar(activeResampled.candles[curLast], curLast);
+      }
+      if (isSplit && !isCrosshairHovering2 && pane2Resampled.candles.length > 0) {
+        const curLast2 = pane2Resampled.candles.length - 1;
+        updateLegendForBar2(pane2Resampled.candles[curLast2], curLast2);
       }
       updateReplayTimeLabel();
       updateStatusBar();
     } else {
+      // Step 1 candle of the active pane's timeframe, and sync BOTH panes to exact same M1 timestamp
+      const stepTf =
+        isSplit && activePane === 2 ? settings.splitView.pane2Timeframe : settings.timeframe;
+      const stepFullRes = getOrBuildFullResampled(stepTf, settings.brokerOffset);
       const nextM1 = GoldDataEngine.computeReplayStep(
         rawDataset,
-        fullRes,
+        stepFullRes,
         replay.m1Index,
         "tf",
         +1
@@ -2081,38 +2607,16 @@
       }
       replay.m1Index = nextM1;
 
-      const targetBucket = GoldDataEngine.findBucketForM1Index(fullRes, nextM1);
-      const candles = activeResampled.candles;
-      const lineData = activeResampled.lineData;
-      const curLen = candles.length;
-
-      if (targetBucket === curLen - 1 && curLen > 0) {
-        const completed = { ...fullRes.candles[targetBucket] };
-        const completedLine = { time: completed.time, value: completed.close };
-        candles[curLen - 1] = completed;
-        lineData[curLen - 1] = completedLine;
-        mainSeries.update(settings.chartType === "line" ? completedLine : completed);
-        if (indicatorManager) {
-          indicatorManager.updateLastBar(candles, false);
-          updateIndicatorLegendAndBadge();
+      const deltaM1 = nextM1 - prevM1;
+      if (deltaM1 > 0 && deltaM1 <= 60) {
+        for (let m = prevM1 + 1; m <= nextM1; m++) {
+          applyM1BarToPane(1, m);
+          if (isSplit) applyM1BarToPane(2, m);
         }
-      } else if (targetBucket === curLen) {
-        openedNewBar = true;
-        const nextBar = { ...fullRes.candles[targetBucket] };
-        const nextLine = { time: nextBar.time, value: nextBar.close };
-        const nextUtc = fullRes.utcSeconds[targetBucket];
-        candles.push(nextBar);
-        lineData.push(nextLine);
-        activeResampled.utcSeconds.push(nextUtc);
-        mainSeries.update(settings.chartType === "line" ? nextLine : nextBar);
-        sessionPrimitive.appendBarUtc(nextUtc, targetBucket);
-        periodSeparatorPrimitive.appendBar(nextBar.time, targetBucket);
-        if (indicatorManager) {
-          indicatorManager.updateLastBar(candles, true);
-          updateIndicatorLegendAndBadge();
-        }
+        updateIndicatorLegendAndBadge();
       } else {
         renderActiveTimeframe(false, true);
+        if (isSplit) renderPane2(false, true);
       }
 
       if (paperTrading) {
@@ -2120,9 +2624,13 @@
         updatePaperUi();
       }
       if (drawingManager) drawingManager.redraw();
-      if (!isCrosshairHovering) {
-        const curLast = candles.length - 1;
-        updateLegendForBar(candles[curLast], curLast);
+      if (!isCrosshairHovering && activeResampled.candles.length > 0) {
+        const curLast = activeResampled.candles.length - 1;
+        updateLegendForBar(activeResampled.candles[curLast], curLast);
+      }
+      if (isSplit && !isCrosshairHovering2 && pane2Resampled.candles.length > 0) {
+        const curLast2 = pane2Resampled.candles.length - 1;
+        updateLegendForBar2(pane2Resampled.candles[curLast2], curLast2);
       }
       updateReplayTimeLabel();
       updateStatusBar();
@@ -2137,7 +2645,10 @@
   function stepReplayBackward() {
     if (!replay.active || !rawDataset) return;
     pauseReplay();
-    const fullRes = getOrBuildFullResampled(settings.timeframe, settings.brokerOffset);
+    const isSplit = Boolean(settings.splitView.enabled && chart2);
+    const stepTf =
+      isSplit && activePane === 2 ? settings.splitView.pane2Timeframe : settings.timeframe;
+    const fullRes = getOrBuildFullResampled(stepTf, settings.brokerOffset);
     const prevM1 = GoldDataEngine.computeReplayStep(
       rawDataset,
       fullRes,
@@ -2151,6 +2662,7 @@
     }
     replay.m1Index = prevM1;
     renderActiveTimeframe(false, true);
+    if (isSplit) renderPane2(false, true);
   }
 
   function exitReplay(silent) {
@@ -2161,6 +2673,7 @@
     replay.m1Index = -1;
     if (wasActive && !silent && rawDataset) {
       renderActiveTimeframe(true, false);
+      if (settings.splitView.enabled && chart2) renderPane2(true, false);
       showToast("Keluar dari Bar Replay — seluruh data historis ditampilkan kembali.", "success");
     } else {
       syncUiState();
@@ -2222,6 +2735,9 @@
     const sign = isUp ? "+" : "";
     dom.legendChange.textContent = `${sign}${diff.toFixed(2)} (${sign}${pct.toFixed(2)}%)`;
     dom.legendChange.className = "legend-change " + (isUp ? "up" : "down");
+    if (dom.panePrice1) {
+      dom.panePrice1.textContent = fmtPrice(candle.close);
+    }
 
     if (
       activeResampled &&
@@ -2240,6 +2756,56 @@
     }
   }
 
+  function updateLegendForBar2(candle, barIndex) {
+    if (!dom.legendTitle2) return;
+    const sym = rawDataset ? rawDataset.meta.symbol : "XAUUSD";
+    const tf2 = settings.splitView.pane2Timeframe;
+    const replaySuffix = replay.active ? " [REPLAY]" : "";
+    dom.legendTitle2.textContent = `${sym} · ${tf2}${replaySuffix}`;
+
+    if (!candle) {
+      dom.legendOhlc2.innerHTML = "";
+      dom.legendChange2.textContent = "";
+      dom.legendSessionTag2.textContent = "";
+      if (dom.panePrice2) dom.panePrice2.textContent = "";
+      return;
+    }
+
+    const diff = candle.close - candle.open;
+    const pct = candle.open !== 0 ? (diff / candle.open) * 100 : 0;
+    const isUp = diff >= 0;
+    const cls = isUp ? "val-up" : "val-down";
+
+    dom.legendOhlc2.innerHTML =
+      `<span class="${cls}">O<b>${fmtPrice(candle.open)}</b></span>` +
+      `<span class="${cls}">H<b>${fmtPrice(candle.high)}</b></span>` +
+      `<span class="${cls}">L<b>${fmtPrice(candle.low)}</b></span>` +
+      `<span class="${cls}">C<b>${fmtPrice(candle.close)}</b></span>`;
+
+    const sign = isUp ? "+" : "";
+    dom.legendChange2.textContent = `${sign}${diff.toFixed(2)} (${sign}${pct.toFixed(2)}%)`;
+    dom.legendChange2.className = "legend-change " + (isUp ? "up" : "down");
+    if (dom.panePrice2) {
+      dom.panePrice2.textContent = fmtPrice(candle.close);
+    }
+
+    if (
+      pane2Resampled &&
+      barIndex >= 0 &&
+      barIndex < pane2Resampled.utcSeconds.length &&
+      tf2 !== "H4" &&
+      tf2 !== "D1"
+    ) {
+      const sessNames = GoldSessionHighlight.getSessionsAtUtc(
+        pane2Resampled.utcSeconds[barIndex]
+      );
+      dom.legendSessionTag2.textContent =
+        sessNames.length > 0 ? "· Sesi " + sessNames.join(" + ") : "";
+    } else {
+      dom.legendSessionTag2.textContent = "";
+    }
+  }
+
   function handleCrosshairMove(param) {
     if (!activeResampled || activeResampled.candles.length === 0) return;
 
@@ -2253,6 +2819,21 @@
     isCrosshairHovering = true;
     const idx = GoldDataEngine.findBarIndexByTime(activeResampled.candles, param.time);
     updateLegendForBar(activeResampled.candles[idx], idx);
+  }
+
+  function handleCrosshairMove2(param) {
+    if (!pane2Resampled || pane2Resampled.candles.length === 0) return;
+
+    if (!param || !param.time || !param.point || param.point.x < 0 || param.point.y < 0) {
+      isCrosshairHovering2 = false;
+      const lastIdx = pane2Resampled.candles.length - 1;
+      updateLegendForBar2(pane2Resampled.candles[lastIdx], lastIdx);
+      return;
+    }
+
+    isCrosshairHovering2 = true;
+    const idx = GoldDataEngine.findBarIndexByTime(pane2Resampled.candles, param.time);
+    updateLegendForBar2(pane2Resampled.candles[idx], idx);
   }
 
   function updateStatusBar() {
@@ -2273,7 +2854,9 @@
     dom.statusRange.textContent = replay.active
       ? `REPLAY: ${startStr} s/d ${fmtDateTimeBroker(activeEndTs)}`
       : `${startStr} s/d ${endStr}`;
-    dom.statusCounts.textContent = `${m1Count} bar M1 -> ${tfCount} bar ${settings.timeframe}`;
+    dom.statusCounts.textContent = settings.splitView.enabled
+      ? `${m1Count} bar M1 · Split: ${settings.timeframe} | ${settings.splitView.pane2Timeframe}`
+      : `${m1Count} bar M1 -> ${tfCount} bar ${settings.timeframe}`;
     dom.statusOffset.textContent = `Server: ${offInfo ? offInfo.short : settings.brokerOffset}${
       settings.periodSeparatorEnabled ? " · Pemisah: " + periodRule : ""
     }`;
@@ -2283,17 +2866,46 @@
      UI State Sync & Event Wiring
      ======================================================================== */
   function syncUiState() {
+    const isSplit = Boolean(settings.splitView && settings.splitView.enabled);
+    const activeTf = isSplit && activePane === 2 ? settings.splitView.pane2Timeframe : settings.timeframe;
+
     dom.tfButtons.forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.tf === settings.timeframe);
+      btn.classList.toggle("active", btn.dataset.tf === activeTf);
     });
+    if (dom.pane1TfButtons) {
+      dom.pane1TfButtons.forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.tf === settings.timeframe);
+      });
+    }
+    if (dom.pane2TfButtons) {
+      dom.pane2TfButtons.forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.tf === settings.splitView.pane2Timeframe);
+      });
+    }
+    if (dom.btnSplitToggle) {
+      dom.btnSplitToggle.classList.toggle("active", isSplit);
+    }
+    if (dom.chartPane1) {
+      dom.chartPane1.classList.toggle("active-pane", activePane === 1);
+    }
+    if (dom.chartPane2) {
+      dom.chartPane2.classList.toggle("active-pane", isSplit && activePane === 2);
+    }
 
     dom.btnCandle.classList.toggle("active", settings.chartType === "candlestick");
     dom.btnLine.classList.toggle("active", settings.chartType === "line");
 
-    const tfAllowsSession = settings.timeframe !== "H4" && settings.timeframe !== "D1";
+    const tfAllowsSession =
+      (settings.timeframe !== "H4" && settings.timeframe !== "D1") ||
+      (isSplit &&
+        settings.splitView.pane2Timeframe !== "H4" &&
+        settings.splitView.pane2Timeframe !== "D1");
     dom.btnSession.classList.toggle("active", settings.sessionEnabled && tfAllowsSession);
     dom.btnSession.classList.toggle("muted-active", settings.sessionEnabled && !tfAllowsSession);
-    dom.sessionLegend.classList.toggle("hidden", !(settings.sessionEnabled && tfAllowsSession));
+    dom.sessionLegend.classList.toggle(
+      "hidden",
+      !(settings.sessionEnabled && settings.timeframe !== "H4" && settings.timeframe !== "D1")
+    );
 
     dom.btnPeriod.classList.toggle("active", settings.periodSeparatorEnabled);
     dom.chkPeriodSeparator.checked = settings.periodSeparatorEnabled;
@@ -2455,62 +3067,124 @@
   }
 
   function bindEvents() {
-    // Timeframe buttons
+    // Helper to switch timeframe for Pane 1 or Pane 2 independently
+    const setPaneTimeframe = (paneNum, tf) => {
+      const targetPane = paneNum === 2 && settings.splitView.enabled ? 2 : 1;
+      setActivePane(targetPane);
+      const currentTf = targetPane === 2 ? settings.splitView.pane2Timeframe : settings.timeframe;
+      if (tf === currentTf) {
+        syncUiState();
+        return;
+      }
+      if (targetPane === 2) {
+        settings.splitView.pane2Timeframe = tf;
+      } else {
+        settings.timeframe = tf;
+      }
+      saveSettings();
+
+      const visibleM1Count = replay.active ? replay.m1Index + 1 : rawDataset ? rawDataset.count : 0;
+      const runRender = () => {
+        if (targetPane === 2) renderPane2(false, false);
+        else renderActiveTimeframe(false, false);
+      };
+
+      if (tf === "M1" && visibleM1Count > 180000) {
+        setLoading(true, "Menampilkan grafik M1...");
+        setTimeout(() => {
+          runRender();
+          setLoading(false);
+        }, 20);
+      } else {
+        runRender();
+      }
+    };
+
+    // Top Header Timeframe buttons (affect active pane)
     dom.tfButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
-        const tf = btn.dataset.tf;
-        if (tf === settings.timeframe) return;
-        settings.timeframe = tf;
-        saveSettings();
-        const visibleM1Count = replay.active ? replay.m1Index + 1 : rawDataset ? rawDataset.count : 0;
-        if (tf === "M1" && visibleM1Count > 180000) {
-          setLoading(true, "Menampilkan grafik M1...");
-          setTimeout(() => {
-            renderActiveTimeframe(false, false);
-            setLoading(false);
-          }, 20);
-        } else {
-          renderActiveTimeframe(false, false);
-        }
+        setPaneTimeframe(activePane, btn.dataset.tf);
       });
     });
 
+    // Independent Per-Pane Timeframe buttons (Split View)
+    if (dom.pane1TfButtons) {
+      dom.pane1TfButtons.forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          setPaneTimeframe(1, btn.dataset.tf);
+        });
+      });
+    }
+    if (dom.pane2TfButtons) {
+      dom.pane2TfButtons.forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          setPaneTimeframe(2, btn.dataset.tf);
+        });
+      });
+    }
+
+    // Clicking anywhere on Pane 1 or Pane 2 marks it as active
+    if (dom.chartPane1) {
+      dom.chartPane1.addEventListener("pointerdown", () => setActivePane(1), true);
+    }
+    if (dom.chartPane2) {
+      dom.chartPane2.addEventListener("pointerdown", () => setActivePane(2), true);
+    }
+
+    // Split View toggle button
+    if (dom.btnSplitToggle) {
+      dom.btnSplitToggle.addEventListener("click", () => toggleSplitView());
+    }
+
     // Chart type toggle — simpan rentang horizontal (dan skala harga manual bila aktif)
-    // SEBELUM createMainSeries() menghapus series lama agar posisi chart tidak loncat ke ujung kanan.
+    // untuk Jendela 1 & Jendela 2 SEBELUM createMainSeries() menghapus series lama.
+    const captureChartRanges = (targetChart) => {
+      let lr = null;
+      let tr = null;
+      let pr = null;
+      if (!targetChart) return { lr, tr, pr };
+      try {
+        const curLr = targetChart.timeScale().getVisibleLogicalRange();
+        if (curLr && Number.isFinite(curLr.from) && Number.isFinite(curLr.to)) {
+          lr = { from: curLr.from, to: curLr.to };
+        }
+      } catch (_) {}
+      try {
+        const curTr = targetChart.timeScale().getVisibleRange();
+        if (curTr && curTr.from != null && curTr.to != null) {
+          tr = { from: curTr.from, to: curTr.to };
+        }
+      } catch (_) {}
+      try {
+        const ps = targetChart.priceScale("right");
+        const opts = typeof ps.options === "function" ? ps.options() : null;
+        if (opts && opts.autoScale === false && typeof ps.getVisibleRange === "function") {
+          const curPr = ps.getVisibleRange();
+          if (curPr && Number.isFinite(curPr.from) && Number.isFinite(curPr.to)) {
+            pr = { from: curPr.from, to: curPr.to };
+          }
+        }
+      } catch (_) {}
+      return { lr, tr, pr };
+    };
+
     const switchChartType = (nextType) => {
       if (settings.chartType === nextType) return;
-      let savedLogicalRange = null;
-      let savedTimeRange = null;
-      let savedPriceRange = null;
-      if (chart) {
-        try {
-          const lr = chart.timeScale().getVisibleLogicalRange();
-          if (lr && Number.isFinite(lr.from) && Number.isFinite(lr.to)) {
-            savedLogicalRange = { from: lr.from, to: lr.to };
-          }
-        } catch (_) {}
-        try {
-          const tr = chart.timeScale().getVisibleRange();
-          if (tr && tr.from != null && tr.to != null) {
-            savedTimeRange = { from: tr.from, to: tr.to };
-          }
-        } catch (_) {}
-        try {
-          const ps = chart.priceScale("right");
-          const opts = typeof ps.options === "function" ? ps.options() : null;
-          if (opts && opts.autoScale === false && typeof ps.getVisibleRange === "function") {
-            const pr = ps.getVisibleRange();
-            if (pr && Number.isFinite(pr.from) && Number.isFinite(pr.to)) {
-              savedPriceRange = { from: pr.from, to: pr.to };
-            }
-          }
-        } catch (_) {}
-      }
+      const r1 = captureChartRanges(chart);
+      const r2 = settings.splitView.enabled && chart2 ? captureChartRanges(chart2) : null;
 
       settings.chartType = nextType;
       saveSettings();
       createMainSeries();
-      renderActiveTimeframe(false, true, savedLogicalRange, savedTimeRange, savedPriceRange);
+      renderActiveTimeframe(false, true, r1.lr, r1.tr, r1.pr);
+      if (chart2) {
+        createMainSeries2();
+        if (settings.splitView.enabled && r2) {
+          renderPane2(false, true, r2.lr, r2.tr, r2.pr);
+        }
+      }
     };
 
     dom.btnCandle.addEventListener("click", () => switchChartType("candlestick"));
@@ -2521,6 +3195,7 @@
       settings.sessionEnabled = !settings.sessionEnabled;
       saveSettings();
       sessionPrimitive.setConfig({ enabled: settings.sessionEnabled });
+      if (sessionPrimitive2) sessionPrimitive2.setConfig({ enabled: settings.sessionEnabled });
       syncUiState();
       if (settings.sessionEnabled && (settings.timeframe === "H4" || settings.timeframe === "D1")) {
         showToast("Penanda sesi aktif, otomatis disembunyikan di H4 & D1.", "warn");
@@ -2532,6 +3207,9 @@
       settings.periodSeparatorEnabled = Boolean(enabled);
       saveSettings();
       periodSeparatorPrimitive.setConfig({ enabled: settings.periodSeparatorEnabled });
+      if (periodSeparatorPrimitive2) {
+        periodSeparatorPrimitive2.setConfig({ enabled: settings.periodSeparatorEnabled });
+      }
       updateStatusBar();
       syncUiState();
     };
@@ -2834,7 +3512,7 @@
       if (settings.drawingLineWidths && sel.type in settings.drawingLineWidths) {
         settings.drawingLineWidths[sel.type] = lw;
         saveSettings();
-        drawingManager.setConfig({ lineWidths: settings.drawingLineWidths });
+        setAllDrawingConfig({ lineWidths: settings.drawingLineWidths });
       }
       drawingManager.updateSelected({ lineWidth: lw });
     });
@@ -2865,9 +3543,9 @@
         patch.showTopLabel = tpl.showTopLabel !== false;
         patch.showMidLabel = tpl.showMidLabel !== false;
         patch.showBotLabel = tpl.showBotLabel !== false;
-        drawingManager.setConfig({ tlbDefaults: patch });
+        setAllDrawingConfig({ tlbDefaults: patch });
       } else {
-        drawingManager.setConfig({ rectDefaultStyle: patch });
+        setAllDrawingConfig({ rectDefaultStyle: patch });
       }
       drawingManager.updateSelected(patch);
       showToast(`Template "${tpl.name}" diterapkan.`, "success");
@@ -2905,9 +3583,9 @@
             entry.showTopLabel = sel.showTopLabel !== false;
             entry.showMidLabel = sel.showMidLabel !== false;
             entry.showBotLabel = sel.showBotLabel !== false;
-            drawingManager.setConfig({ tlbDefaults: { ...entry, templateName: name } });
+            setAllDrawingConfig({ tlbDefaults: { ...entry, templateName: name } });
           } else {
-            drawingManager.setConfig({ rectDefaultStyle: { ...entry, templateName: name } });
+            setAllDrawingConfig({ rectDefaultStyle: { ...entry, templateName: name } });
           }
 
           if (existing) {
@@ -2947,7 +3625,7 @@
       const tplId = dom.toolTplSelect.value;
       if (tool === "rect") {
         if (!tplId) {
-          drawingManager.setConfig({
+          setAllDrawingConfig({
             rectDefaultStyle: {
               color: "#2962ff",
               fillColor: "#2962ff",
@@ -2960,7 +3638,7 @@
         }
         const tpl = settings.rectTemplates.find((t) => t.id === tplId);
         if (tpl) {
-          drawingManager.setConfig({
+          setAllDrawingConfig({
             rectDefaultStyle: {
               color: tpl.color,
               fillColor: tpl.fillColor || tpl.color,
@@ -2972,12 +3650,12 @@
         }
       } else if (tool === "three_line_box") {
         if (!tplId) {
-          drawingManager.setConfig({ tlbDefaults: { ...settings.tlbDefaults, templateName: "" } });
+          setAllDrawingConfig({ tlbDefaults: { ...settings.tlbDefaults, templateName: "" } });
           return;
         }
         const tpl = settings.tlbTemplates.find((t) => t.id === tplId);
         if (tpl) {
-          drawingManager.setConfig({ tlbDefaults: { ...tpl, templateName: tpl.name } });
+          setAllDrawingConfig({ tlbDefaults: { ...tpl, templateName: tpl.name } });
         }
       }
     });
@@ -3071,7 +3749,7 @@
       if (patch.leverage > 0) settings.leverage = patch.leverage;
       saveSettings();
       if (drawingManager) {
-        drawingManager.setConfig({
+        setAllDrawingConfig({
           riskUsd: settings.riskUsd,
           contractSize: settings.contractSize,
           equity: settings.equity,
@@ -3236,11 +3914,14 @@
         closeOrderPopovers();
         togglePaperPanel(false);
         if (drawingManager) {
+          const cancelled1 = drawingManager.cancelActiveDraft();
+          const cancelled2 = drawingManager2 ? drawingManager2.cancelActiveDraft() : false;
           if (
-            !drawingManager.cancelActiveDraft() &&
+            !cancelled1 &&
+            !cancelled2 &&
             !GoldDrawingManager.isSelectTool(drawingManager.getTool())
           ) {
-            drawingManager.setTool(drawingManager.getPointerMode());
+            setAllDrawingTool(drawingManager.getPointerMode());
           } else {
             drawingManager.selectById(null);
           }
@@ -3280,6 +3961,7 @@
       settings.brokerOffset = val;
       saveSettings();
       renderActiveTimeframe(false, false);
+      if (settings.splitView.enabled && chart2) renderPane2(false, false);
       const info = GoldDataEngine.OFFSET_MODES[val];
       showToast(`Offset server diatur ke ${info ? info.label : val}.`);
     };
@@ -3350,36 +4032,44 @@
 
     dom.btnResetSettings.addEventListener("click", () => {
       const keepTf = settings.timeframe;
+      const keepSplit = { ...settings.splitView };
       settings = getDefaultSettings();
       settings.timeframe = keepTf;
+      settings.splitView = keepSplit;
       saveSettings();
       renderIndicatorSlotsUi();
       createMainSeries();
+      if (chart2) createMainSeries2();
       applyThemeAndColors();
       renderActiveTimeframe(false, false);
+      if (settings.splitView.enabled && chart2) renderPane2(false, false);
       showToast("Pengaturan tampilan dikembalikan ke default.", "success");
     });
 
-    // Zoom & Navigation
+    // Zoom & Navigation (applies to active pane in Split View)
     dom.btnGoLatest.addEventListener("click", () => {
-      if (!chart || !activeResampled) return;
-      const total = activeResampled.candles.length;
+      const targetChart = activePane === 2 && settings.splitView.enabled && chart2 ? chart2 : chart;
+      const targetRes = activePane === 2 && settings.splitView.enabled && pane2Resampled ? pane2Resampled : activeResampled;
+      if (!targetChart || !targetRes) return;
+      const total = targetRes.candles.length;
       const rightPad = replay.active ? 18 : 10;
-      chart.timeScale().setVisibleLogicalRange({
+      targetChart.timeScale().setVisibleLogicalRange({
         from: Math.max(-5, total - 160),
         to: total + rightPad,
       });
     });
 
     dom.btnResetZoom.addEventListener("click", () => {
-      if (!chart || !activeResampled) return;
-      const total = activeResampled.candles.length;
+      const targetChart = activePane === 2 && settings.splitView.enabled && chart2 ? chart2 : chart;
+      const targetRes = activePane === 2 && settings.splitView.enabled && pane2Resampled ? pane2Resampled : activeResampled;
+      if (!targetChart || !targetRes) return;
+      const total = targetRes.candles.length;
       const rightPad = replay.active ? 18 : 10;
-      chart.timeScale().setVisibleLogicalRange({
+      targetChart.timeScale().setVisibleLogicalRange({
         from: Math.max(-5, total - 160),
         to: total + rightPad,
       });
-      chart.priceScale("right").applyOptions({ autoScale: true });
+      targetChart.priceScale("right").applyOptions({ autoScale: true });
     });
   }
 
@@ -3390,6 +4080,11 @@
     settings = loadSettings();
     cacheDom();
     initChart();
+    initSplitResizer();
+    applySplitLayoutCss();
+    if (settings.splitView.enabled) {
+      ensurePane2Initialized();
+    }
     renderIndicatorSlotsUi();
     syncToolButtons(settings.pointerMode);
     syncUiState();

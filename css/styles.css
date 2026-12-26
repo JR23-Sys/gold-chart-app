@@ -512,15 +512,176 @@ input {
   position: relative;
   background: var(--bg-app);
   touch-action: none;
+  display: flex;
+  flex-direction: column;
 }
 
-#chart-container {
+.chart-panes-wrap {
+  flex: 1;
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  position: relative;
+}
+
+.chart-pane {
+  position: relative;
+  flex: 1 1 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-app);
+  overflow: hidden;
+}
+
+.chart-pane.hidden {
+  display: none;
+}
+
+.chart-stage.split-active .chart-pane {
+  flex: 0 0 auto;
+  border: 1px solid var(--border-color);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.chart-stage.split-active .chart-pane.active-pane {
+  border-color: rgba(41, 98, 255, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(41, 98, 255, 0.35);
+}
+
+.pane-topbar {
+  height: 26px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-color);
+  z-index: 16;
+  user-select: none;
+}
+
+.pane-topbar.hidden {
+  display: none;
+}
+
+.pane-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--border-strong);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.chart-pane.active-pane .pane-badge {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.pane-tf-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.pane-tf-btn {
+  height: 20px;
+  min-width: 24px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.pane-tf-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.pane-tf-btn.active {
+  background: var(--bg-active);
+  color: var(--accent);
+}
+
+.pane-price-chip {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* Draggable Split Divider */
+.split-resizer {
+  width: 7px;
+  flex: 0 0 7px;
+  background: var(--bg-subtle);
+  border-left: 1px solid var(--border-color);
+  border-right: 1px solid var(--border-color);
+  cursor: col-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  z-index: 20;
+  touch-action: none;
+  transition: background 0.12s;
+}
+
+.split-resizer.hidden {
+  display: none;
+}
+
+.split-resizer:hover,
+.split-resizer.dragging {
+  background: var(--accent-soft);
+  border-color: rgba(41, 98, 255, 0.45);
+}
+
+.split-resizer-grip {
+  width: 3px;
+  height: 28px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  transition: background 0.12s;
+}
+
+.split-resizer:hover .split-resizer-grip,
+.split-resizer.dragging .split-resizer-grip {
+  background: var(--accent);
+}
+
+.chart-host,
+#chart-container,
+#chart-container-2 {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  position: relative;
   touch-action: none;
 }
 
-#chart-container canvas {
+.chart-host canvas,
+#chart-container canvas,
+#chart-container-2 canvas {
   touch-action: none;
 }
 
@@ -535,6 +696,34 @@ input {
   flex-direction: column;
   gap: 4px;
   max-width: calc(100% - 90px);
+}
+
+.chart-stage.split-active .chart-legend {
+  top: 32px;
+  left: 8px;
+  max-width: calc(100% - 76px);
+}
+
+.chart-stage.split-active .ohlc-row {
+  font-size: 11px;
+  gap: 5px;
+}
+
+.chart-stage.split-active .legend-title {
+  font-size: 11.5px;
+}
+
+.chart-stage.split-active .selection-bar {
+  top: 32px;
+}
+
+.chart-stage.split-active .tool-tpl-bar {
+  top: 32px;
+}
+
+.chart-stage.split-active .cut-banner,
+.chart-stage.split-active .pending-banner {
+  top: 34px;
 }
 
 .ohlc-row {
@@ -2336,19 +2525,27 @@ input[type="color"]::-webkit-color-swatch {
 }
 
 @media (max-width: 1100px) {
+  .top-bar {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .top-group {
+    gap: 3px;
+  }
   .btn-label-sm {
     display: none;
   }
   .tf-btn {
-    min-width: 22px;
-    padding: 0 3.5px;
+    min-width: 21px;
+    padding: 0 3px;
     font-size: 11px;
   }
   .tool-btn {
-    padding: 0 4.5px;
+    padding: 0 4px;
     font-size: 11px;
+    gap: 3px;
   }
   .offset-select {
-    max-width: 82px;
+    max-width: 78px;
   }
 }

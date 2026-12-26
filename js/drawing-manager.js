@@ -596,7 +596,7 @@
         ctx.fillText(txt, x * hpr, y * vpr + 0.5);
         ctx.restore();
 
-        obj._bbox = { x: bx / hpr, y: by / vpr, w: bw / hpr, h: bh / vpr };
+        m._textBBoxes.set(obj.id, { x: bx / hpr, y: by / vpr, w: bw / hpr, h: bh / vpr });
         return;
       }
 
@@ -754,6 +754,8 @@
       this._onChange = opts.onChange || (() => {});
       this._onSelect = opts.onSelect || (() => {});
       this._onToolChange = opts.onToolChange || (() => {});
+      this._onLiveRedraw = opts.onLiveRedraw || (() => {});
+      this._onActivate = opts.onActivate || (() => {});
       this._requestTextInput = opts.requestTextInput || null;
 
       this._chart = null;
@@ -761,8 +763,15 @@
       this._requestUpdate = null;
       this._paneView = new DrawingPaneView(this);
 
-      this._drawings = [];
-      this._selectedId = null;
+      // Shared drawing store enables 100% real-time Split View sync (one source of truth)
+      this._store =
+        opts.sharedStore && typeof opts.sharedStore === "object"
+          ? opts.sharedStore
+          : { drawings: [], selectedId: null };
+      if (!Array.isArray(this._store.drawings)) this._store.drawings = [];
+      if (this._store.selectedId === undefined) this._store.selectedId = null;
+      this._textBBoxes = new Map();
+
       this._pointerMode = opts.pointerMode === "cursor" ? "cursor" : "crosshair";
       this._activeTool = this._pointerMode;
       this._theme = opts.theme || "light";
@@ -830,8 +839,36 @@
       return views;
     }
 
+    get _drawings() {
+      return this._store.drawings;
+    }
+
+    set _drawings(val) {
+      this._store.drawings = Array.isArray(val) ? val : [];
+    }
+
+    get _selectedId() {
+      return this._store.selectedId;
+    }
+
+    set _selectedId(val) {
+      this._store.selectedId = val || null;
+    }
+
+    redrawLocalOnly() {
+      if (this._requestUpdate) this._requestUpdate();
+      if (!this._rafPending && typeof requestAnimationFrame === "function") {
+        this._rafPending = true;
+        requestAnimationFrame(() => {
+          this._rafPending = false;
+          if (this._requestUpdate) this._requestUpdate();
+        });
+      }
+    }
+
     redraw() {
       if (this._requestUpdate) this._requestUpdate();
+      this._onLiveRedraw();
     }
 
     setConfig(cfg) {
@@ -1144,8 +1181,8 @@
           }
         }
       } else if (obj.type === "text") {
-        if (obj._bbox) {
-          const b = obj._bbox;
+        const b = this._textBBoxes.get(obj.id);
+        if (b) {
           if (px >= b.x - 6 && px <= b.x + b.w + 6 && py >= b.y - 6 && py <= b.y + b.h + 6) {
             return "move";
           }
@@ -1226,6 +1263,7 @@
         }
 
         const ctx = this._getContext();
+        this._onActivate();
         if (!ctx || ctx.isCutMode) return;
 
         const pt = this._getLocalCoords(e);
@@ -1393,7 +1431,15 @@
       const onPointerMove = (e) => {
         const pt = this._getLocalCoords(e);
 
-        if (isSelectTool(this._activeTool) && !this._dragState && e.pointerType === "mouse") {
+        if (
+          isSelectTool(this._activeTool) &&
+          !this._dragState &&
+          e.pointerType === "mouse" &&
+          pt.x >= 0 &&
+          pt.x <= pt.width &&
+          pt.y >= 0 &&
+          pt.y <= pt.height
+        ) {
           const ctx = this._getContext();
           if (ctx && !ctx.isCutMode) {
             const hit = this._hitTest(pt.x, pt.y, false);
